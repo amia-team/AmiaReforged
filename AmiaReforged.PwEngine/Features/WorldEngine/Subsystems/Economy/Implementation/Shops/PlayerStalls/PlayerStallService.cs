@@ -3,10 +3,7 @@ using System.Text.Json;
 using AmiaReforged.PwEngine.Database;
 using AmiaReforged.PwEngine.Database.Entities.Economy.Shops;
 using AmiaReforged.PwEngine.Features.WorldEngine.SharedKernel.Personas;
-using Anvil.API;
 using Anvil.Services;
-using NLog;
-using NWN.Core;
 
 namespace AmiaReforged.PwEngine.Features.WorldEngine.Subsystems.Economy.Implementation.Shops.PlayerStalls;
 
@@ -16,15 +13,16 @@ namespace AmiaReforged.PwEngine.Features.WorldEngine.Subsystems.Economy.Implemen
 [ServiceBinding(typeof(IPlayerStallService))]
 public sealed class PlayerStallService : IPlayerStallService
 {
-    private static readonly Logger Log = LogManager.GetCurrentClassLogger();
     private readonly IPlayerShopRepository _shops;
+    private readonly IPlayerStallAppearanceUpdater _appearance;
 
-    public PlayerStallService(IPlayerShopRepository shops)
+    public PlayerStallService(IPlayerShopRepository shops, IPlayerStallAppearanceUpdater appearance)
     {
         _shops = shops ?? throw new ArgumentNullException(nameof(shops));
+        _appearance = appearance ?? throw new ArgumentNullException(nameof(appearance));
     }
 
-    public Task<PlayerStallServiceResult> ClaimAsync(ClaimPlayerStallRequest request,
+    public async Task<PlayerStallServiceResult> ClaimAsync(ClaimPlayerStallRequest request,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -33,30 +31,30 @@ public sealed class PlayerStallService : IPlayerStallService
         PlayerStall? stall = _shops.GetShopById(request.StallId);
         if (stall is null)
         {
-            return Task.FromResult(PlayerStallServiceResult.Fail(PlayerStallError.StallNotFound,
-                $"Stall {request.StallId} was not found."));
+            return PlayerStallServiceResult.Fail(PlayerStallError.StallNotFound,
+                $"Stall {request.StallId} was not found.");
         }
 
         if (!string.Equals(stall.AreaResRef, request.AreaResRef, StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(stall.Tag, request.PlaceableTag, StringComparison.OrdinalIgnoreCase))
         {
-            return Task.FromResult(PlayerStallServiceResult.Fail(
+            return PlayerStallServiceResult.Fail(
                 PlayerStallError.PlaceableMismatch,
-                "Stall record does not match provided placeable context."));
+                "Stall record does not match provided placeable context.");
         }
 
         if (!TryResolvePersonaGuid(request.OwnerPersona, out Guid ownerGuid))
         {
-            return Task.FromResult(PlayerStallServiceResult.Fail(
+            return PlayerStallServiceResult.Fail(
                 PlayerStallError.PersonaNotGuidBacked,
-                "Owner persona must resolve to a GUID-backed actor."));
+                "Owner persona must resolve to a GUID-backed actor.");
         }
 
         if (_shops.HasActiveOwnershipInArea(ownerGuid, stall.AreaResRef, stall.Id))
         {
-            return Task.FromResult(PlayerStallServiceResult.Fail(
+            return PlayerStallServiceResult.Fail(
                 PlayerStallError.OwnershipRuleViolation,
-                "Owner already controls a stall within this area."));
+                "Owner already controls a stall within this area.");
         }
 
         PlayerStallAggregate aggregate = PlayerStallAggregate.FromEntity(stall);
@@ -72,22 +70,22 @@ public sealed class PlayerStallService : IPlayerStallService
         PlayerStallDomainResult<Action<PlayerStall>> domainResult = aggregate.TryClaim(ownerGuid, options);
         if (!domainResult.Success)
         {
-            return Task.FromResult(PlayerStallServiceResult.Fail(domainResult.Error,
-                domainResult.ErrorMessage ?? "Failed to update stall rent settings."));
+            return PlayerStallServiceResult.Fail(domainResult.Error,
+                domainResult.ErrorMessage ?? "Failed to update stall rent settings.");
         }
 
         IEnumerable<PlayerStallMember> members = BuildMembers(request);
         bool updated = _shops.UpdateShopWithMembers(request.StallId, domainResult.Payload!, members);
         if (!updated)
         {
-            return Task.FromResult(PlayerStallServiceResult.Fail(
+            return PlayerStallServiceResult.Fail(
                 PlayerStallError.PersistenceFailure,
-                "Failed to persist stall ownership changes."));
+                "Failed to persist stall ownership changes.");
         }
 
         // Rename placeable to show owner's name (custom name is null on fresh claim)
         string stallName = ResolveStallDisplayName(stall.CustomDisplayName, request.OwnerDisplayName);
-        UpdateStallPlaceableAppearance(request.AreaResRef, request.PlaceableTag, stall.Tag, stallName, true);
+        await _appearance.UpdateAsync(request.AreaResRef, stall.Tag, stallName, true).ConfigureAwait(false);
 
         IReadOnlyDictionary<string, object> data = new Dictionary<string, object>
         {
@@ -95,7 +93,7 @@ public sealed class PlayerStallService : IPlayerStallService
             ["nextRentDueUtc"] = request.NextRentDueUtc
         };
 
-        return Task.FromResult(PlayerStallServiceResult.Ok(data));
+        return PlayerStallServiceResult.Ok(data);
     }
 
     private static IEnumerable<PlayerStallMember> BuildMembers(ClaimPlayerStallRequest request)
@@ -145,7 +143,7 @@ public sealed class PlayerStallService : IPlayerStallService
         return members;
     }
 
-    public Task<PlayerStallServiceResult> ReleaseAsync(ReleasePlayerStallRequest request,
+    public async Task<PlayerStallServiceResult> ReleaseAsync(ReleasePlayerStallRequest request,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -154,8 +152,8 @@ public sealed class PlayerStallService : IPlayerStallService
         PlayerStall? stall = _shops.GetShopById(request.StallId);
         if (stall is null)
         {
-            return Task.FromResult(PlayerStallServiceResult.Fail(PlayerStallError.StallNotFound,
-                $"Stall {request.StallId} was not found."));
+            return PlayerStallServiceResult.Fail(PlayerStallError.StallNotFound,
+                $"Stall {request.StallId} was not found.");
         }
 
         PlayerStallAggregate aggregate = PlayerStallAggregate.FromEntity(stall);
@@ -186,22 +184,22 @@ public sealed class PlayerStallService : IPlayerStallService
                 }
             }
 
-            return Task.FromResult(PlayerStallServiceResult.Fail(error, message));
+            return PlayerStallServiceResult.Fail(error, message);
         }
 
         bool updated = _shops.UpdateShop(request.StallId, domainResult.Payload!);
         if (!updated)
         {
-            return Task.FromResult(PlayerStallServiceResult.Fail(
+            return PlayerStallServiceResult.Fail(
                 PlayerStallError.PersistenceFailure,
-                "Failed to release stall ownership."));
+                "Failed to release stall ownership.");
         }
 
         // Rename placeable to "Unclaimed Stall" if location info provided
         if (!string.IsNullOrWhiteSpace(request.AreaResRef) && !string.IsNullOrWhiteSpace(request.PlaceableTag))
         {
-            UpdateStallPlaceableAppearance(request.AreaResRef, request.PlaceableTag, stall.Tag, "Unclaimed Stall",
-                false);
+            await _appearance.UpdateAsync(request.AreaResRef, stall.Tag, "Unclaimed Stall", false)
+                .ConfigureAwait(false);
         }
 
         IReadOnlyDictionary<string, object> data = new Dictionary<string, object>
@@ -210,7 +208,7 @@ public sealed class PlayerStallService : IPlayerStallService
             ["releasedUtc"] = releasedUtc
         };
 
-        return Task.FromResult(PlayerStallServiceResult.Ok(data));
+        return PlayerStallServiceResult.Ok(data);
     }
 
     public Task<PlayerStallServiceResult> ListProductAsync(ListStallProductRequest request,
@@ -524,73 +522,6 @@ public sealed class PlayerStallService : IPlayerStallService
         return JsonSerializer.Serialize(metadata);
     }
 
-    private static void UpdateStallPlaceableAppearance(string areaResRef, string placeableTag, string dbTag,
-        string newName, bool isClaimed)
-    {
-        try
-        {
-            const string nwnStallTag = "engine_player_stall";
-            const string dbTagLocalVar = "engine_player_stall_dbtag";
-            const string claimedVfxTag = "stall_claimed_vfx";
-
-            // Search by the actual NWN object tag, then filter by area and local variable
-            NwPlaceable? placeable = NwObject.FindObjectsWithTag<NwPlaceable>(nwnStallTag)
-                .FirstOrDefault(p =>
-                {
-                    if (p.Area == null || !string.Equals(p.Area.ResRef, areaResRef, StringComparison.OrdinalIgnoreCase))
-                        return false;
-
-                    LocalVariableString dbTagVar = p.GetObjectVariable<LocalVariableString>(dbTagLocalVar);
-                    return string.Equals(dbTagVar.Value, dbTag, StringComparison.OrdinalIgnoreCase);
-                });
-
-            if (placeable != null && placeable.IsValid)
-            {
-                // Rename the placeable
-                NWScript.SetName(placeable, newName);
-
-                // Remove existing VFX with the claimed tag
-                foreach (Effect effect in placeable.ActiveEffects)
-                {
-                    if (effect.Tag == claimedVfxTag)
-                    {
-                        placeable.RemoveEffect(effect);
-                    }
-                }
-
-                // Apply VFX if claimed
-                if (isClaimed)
-                {
-                    Effect vfx = Effect.VisualEffect(VfxType.DurAuraCyan);
-                    vfx.Tag = claimedVfxTag;
-                    vfx.DurationType = EffectDuration.Permanent;
-                    NWScript.ApplyEffectToObject(NWScript.DURATION_TYPE_PERMANENT, vfx, placeable);
-
-                    Log.Info(
-                        "Applied claimed VFX to stall placeable (NWN tag: {NwnTag}, DB tag: {DbTag}) in area {AreaResRef}, renamed to '{NewName}'.",
-                        nwnStallTag, dbTag, areaResRef, newName);
-                }
-                else
-                {
-                    Log.Info(
-                        "Removed claimed VFX from stall placeable (NWN tag: {NwnTag}, DB tag: {DbTag}) in area {AreaResRef}, renamed to '{NewName}'.",
-                        nwnStallTag, dbTag, areaResRef, newName);
-                }
-            }
-            else
-            {
-                Log.Warn(
-                    "Could not find stall placeable (NWN tag: {NwnTag}, DB tag: {DbTag}) in area {AreaResRef} to update appearance.",
-                    nwnStallTag, dbTag, areaResRef);
-            }
-        }
-        catch (Exception ex)
-        {
-            Log.Error(ex, "Failed to update stall placeable appearance (DB tag: {DbTag}) in area {AreaResRef}.",
-                dbTag, areaResRef);
-        }
-    }
-
     public Task<PlayerStallServiceResult> AddMemberAsync(AddStallMemberRequest request,
         CancellationToken cancellationToken = default)
     {
@@ -681,7 +612,7 @@ public sealed class PlayerStallService : IPlayerStallService
         return Task.FromResult(PlayerStallServiceResult.Ok(data));
     }
 
-    public Task<PlayerStallServiceResult> RenameStallAsync(RenameStallRequest request,
+    public async Task<PlayerStallServiceResult> RenameStallAsync(RenameStallRequest request,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -690,26 +621,26 @@ public sealed class PlayerStallService : IPlayerStallService
         PlayerStall? stall = _shops.GetShopById(request.StallId);
         if (stall is null)
         {
-            return Task.FromResult(PlayerStallServiceResult.Fail(
+            return PlayerStallServiceResult.Fail(
                 PlayerStallError.StallNotFound,
-                $"Stall {request.StallId} was not found."));
+                $"Stall {request.StallId} was not found.");
         }
 
         // Owner-only check
         if (!string.Equals(stall.OwnerPersonaId, request.Requestor.ToString(), StringComparison.Ordinal))
         {
-            return Task.FromResult(PlayerStallServiceResult.Fail(
+            return PlayerStallServiceResult.Fail(
                 PlayerStallError.NotOwner,
-                "Only the stall owner may rename the stall."));
+                "Only the stall owner may rename the stall.");
         }
 
         // Validate name length (255 char limit)
         string? customName = request.CustomDisplayName?.Trim();
         if (customName is not null && customName.Length > 255)
         {
-            return Task.FromResult(PlayerStallServiceResult.Fail(
+            return PlayerStallServiceResult.Fail(
                 PlayerStallError.NameTooLong,
-                "Stall name cannot exceed 255 characters."));
+                "Stall name cannot exceed 255 characters.");
         }
 
         // Allow empty string to clear custom name (revert to default)
@@ -726,16 +657,16 @@ public sealed class PlayerStallService : IPlayerStallService
 
         if (!updated)
         {
-            return Task.FromResult(PlayerStallServiceResult.Fail(
+            return PlayerStallServiceResult.Fail(
                 PlayerStallError.PersistenceFailure,
-                "Failed to update stall name."));
+                "Failed to update stall name.");
         }
 
         // Update the placeable's in-game name if location info provided
         if (!string.IsNullOrWhiteSpace(request.AreaResRef) && !string.IsNullOrWhiteSpace(request.PlaceableTag))
         {
             string displayName = ResolveStallDisplayName(customName, stall.OwnerDisplayName);
-            UpdateStallPlaceableAppearance(request.AreaResRef, request.PlaceableTag, stall.Tag, displayName, true);
+            await _appearance.UpdateAsync(request.AreaResRef, stall.Tag, displayName, true).ConfigureAwait(false);
         }
 
         IReadOnlyDictionary<string, object> data = new Dictionary<string, object>
@@ -744,7 +675,7 @@ public sealed class PlayerStallService : IPlayerStallService
             ["customDisplayName"] = customName ?? string.Empty
         };
 
-        return Task.FromResult(PlayerStallServiceResult.Ok(data));
+        return PlayerStallServiceResult.Ok(data);
     }
 
     /// <summary>

@@ -224,7 +224,8 @@ public sealed class PlayerStallEventManager : IPlayerStallEventBroadcaster
                 ColorConstants.Orange);
         }
 
-        if (!_characters.TryGetPlayer(personaGuid, out NwPlayer? player) || player is null)
+        NwPlayer? player = await ResolvePlayerAsync(personaGuid).ConfigureAwait(false);
+        if (player is null)
         {
             return PlayerStallPurchaseResult.Fail("You must be logged in as that persona to make purchases.",
                 ColorConstants.Orange);
@@ -535,7 +536,8 @@ public sealed class PlayerStallEventManager : IPlayerStallEventBroadcaster
             return failure;
         }
 
-        if (!_characters.TryGetPlayer(personaGuid, out NwPlayer? player) || player is null)
+        NwPlayer? player = await ResolvePlayerAsync(personaGuid).ConfigureAwait(false);
+        if (player is null)
         {
             PlayerStallSellerOperationResult failure = PlayerStallSellerOperationResult.Fail(
                 "You must be logged in as that persona to manage the stall.",
@@ -631,7 +633,8 @@ public sealed class PlayerStallEventManager : IPlayerStallEventBroadcaster
             return failure;
         }
 
-        if (!_characters.TryGetPlayer(personaGuid, out NwPlayer? player) || player is null)
+        NwPlayer? player = await ResolvePlayerAsync(personaGuid).ConfigureAwait(false);
+        if (player is null)
         {
             PlayerStallSellerOperationResult failure = PlayerStallSellerOperationResult.Fail(
                 "You must be logged in as that persona to manage the stall.",
@@ -779,7 +782,8 @@ public sealed class PlayerStallEventManager : IPlayerStallEventBroadcaster
             return failure;
         }
 
-        if (!_characters.TryGetPlayer(personaGuid, out NwPlayer? player) || player is null)
+        NwPlayer? player = await ResolvePlayerAsync(personaGuid).ConfigureAwait(false);
+        if (player is null)
         {
             PlayerStallSellerOperationResult failure = PlayerStallSellerOperationResult.Fail(
                 "You must be logged in as that persona to manage the stall.",
@@ -958,7 +962,8 @@ public sealed class PlayerStallEventManager : IPlayerStallEventBroadcaster
             return failure;
         }
 
-        if (!_characters.TryGetPlayer(personaGuid, out NwPlayer? player) || player is null)
+        NwPlayer? player = await ResolvePlayerAsync(personaGuid).ConfigureAwait(false);
+        if (player is null)
         {
             PlayerStallSellerOperationResult failure = PlayerStallSellerOperationResult.Fail(
                 "You must be logged in as that persona to manage the stall.",
@@ -1074,7 +1079,8 @@ public sealed class PlayerStallEventManager : IPlayerStallEventBroadcaster
             return failure;
         }
 
-        if (!_characters.TryGetPlayer(personaGuid, out NwPlayer? player) || player is null)
+        NwPlayer? player = await ResolvePlayerAsync(personaGuid).ConfigureAwait(false);
+        if (player is null)
         {
             PlayerStallSellerOperationResult failure = PlayerStallSellerOperationResult.Fail(
                 "You must be logged in as that persona to manage the stall.",
@@ -1258,7 +1264,8 @@ public sealed class PlayerStallEventManager : IPlayerStallEventBroadcaster
             return failure;
         }
 
-        if (!_characters.TryGetPlayer(personaGuid, out NwPlayer? player) || player is null)
+        NwPlayer? player = await ResolvePlayerAsync(personaGuid).ConfigureAwait(false);
+        if (player is null)
         {
             PlayerStallSellerOperationResult failure = PlayerStallSellerOperationResult.Fail(
                 "You must be logged in as that persona to manage the stall.",
@@ -1427,7 +1434,8 @@ public sealed class PlayerStallEventManager : IPlayerStallEventBroadcaster
             return failure;
         }
 
-        if (!_characters.TryGetPlayer(personaGuid, out NwPlayer? player) || player is null)
+        NwPlayer? player = await ResolvePlayerAsync(personaGuid).ConfigureAwait(false);
+        if (player is null)
         {
             PlayerStallSellerOperationResult failure = PlayerStallSellerOperationResult.Fail(
                 "You must be logged in as that persona to manage the stall.",
@@ -1694,7 +1702,8 @@ public sealed class PlayerStallEventManager : IPlayerStallEventBroadcaster
             return failure;
         }
 
-        if (!_characters.TryGetPlayer(personaGuid, out NwPlayer? player) || player is null)
+        NwPlayer? player = await ResolvePlayerAsync(personaGuid).ConfigureAwait(false);
+        if (player is null)
         {
             PlayerStallSellerOperationResult failure = PlayerStallSellerOperationResult.Fail(
                 "You must be logged in as that persona to manage the stall.",
@@ -1826,7 +1835,7 @@ public sealed class PlayerStallEventManager : IPlayerStallEventBroadcaster
             return failure;
         }
 
-        ApplyReclaimedItemMetadata(restoredItem, stall, product);
+        await ApplyReclaimedItemMetadataAsync(restoredItem, stall, product).ConfigureAwait(false);
 
         _shops.RemoveProductFromShop(request.StallId, product.Id);
 
@@ -2044,7 +2053,8 @@ public sealed class PlayerStallEventManager : IPlayerStallEventBroadcaster
                 ColorConstants.Orange);
         }
 
-        if (!_characters.TryGetPlayer(personaGuid, out NwPlayer? player) || player is null)
+        NwPlayer? player = await ResolvePlayerAsync(personaGuid).ConfigureAwait(false);
+        if (player is null)
         {
             return PlayerStallCloseAndRetrieveAllResult.Fail(
                 "You must be logged in as that persona to close the stall.",
@@ -2118,7 +2128,7 @@ public sealed class PlayerStallEventManager : IPlayerStallEventBroadcaster
             if (restoredItem is not null)
             {
                 // Successfully returned to player
-                ApplyReclaimedItemMetadata(restoredItem, stall, product);
+                await ApplyReclaimedItemMetadataAsync(restoredItem, stall, product).ConfigureAwait(false);
                 _shops.RemoveProductFromShop(request.StallId, product.Id);
                 productsReturned.Add(product);
                 itemsReturned += product.Quantity;
@@ -2311,6 +2321,12 @@ public sealed class PlayerStallEventManager : IPlayerStallEventBroadcaster
         return stall.IsActive && stall.SuspendedUtc is null;
     }
 
+    private async Task<NwPlayer?> ResolvePlayerAsync(Guid personaGuid)
+    {
+        await NwTask.SwitchToMainThread();
+        return _characters.TryGetPlayer(personaGuid, out NwPlayer? player) ? player : null;
+    }
+
     private static async Task<NwCreature?> ResolveActiveCreatureAsync(NwPlayer player)
     {
         await NwTask.SwitchToMainThread();
@@ -2422,8 +2438,8 @@ public sealed class PlayerStallEventManager : IPlayerStallEventBroadcaster
     }
 
     /// <summary>
-    /// Deserializes an item from byte data. Tries JSON first (the standard format for
-    /// both new and legacy records), then falls back to binary GFF for any records written
+    /// Deserializes an item using its detected format. JSON is the standard format for
+    /// both new and legacy records; binary GFF is supported for records written
     /// during the brief transition window when the stall system used <c>item.Serialize()</c>.
     /// </summary>
     /// <param name="itemData">The serialized item data.</param>
@@ -2431,23 +2447,34 @@ public sealed class PlayerStallEventManager : IPlayerStallEventBroadcaster
     /// <returns>The deserialized item, or null if deserialization failed.</returns>
     internal static NwItem? DeserializeItem(byte[] itemData, Location location)
     {
+        return DeserializeItem(itemData, location,
+            jsonText => Json.Parse(jsonText).ToNwObject<NwItem>(location),
+            binaryData => NwItem.Deserialize(binaryData));
+    }
+
+    internal static NwItem? DeserializeItem(byte[] itemData, Location location,
+        Func<string, NwItem?> deserializeJson, Func<byte[], NwItem?> deserializeBinary)
+    {
         if (itemData is not { Length: > 0 })
         {
             return null;
         }
 
-        // Sniff the first byte to determine the likely format.
-        // JSON payloads always start with '{' (0x7B).
-        // Binary GFF starts with a 4-char type identifier (e.g. "UTI ").
-        bool looksLikeJson = itemData[0] == 0x7B; // '{'
-
-        if (looksLikeJson)
+        int jsonOffset = GetItemJsonOffset(itemData);
+        if (jsonOffset >= 0)
         {
             try
             {
-                string jsonText = Encoding.UTF8.GetString(itemData);
-                Json json = Json.Parse(jsonText);
-                NwItem? item = json.ToNwObject<NwItem>(location);
+                // Validate in managed code before passing data to the native JSON decoder.
+                using JsonDocument document = JsonDocument.Parse(itemData.AsMemory(jsonOffset));
+                if (document.RootElement.ValueKind != JsonValueKind.Object)
+                {
+                    Log.Warn("Stall item JSON must contain an object.");
+                    return null;
+                }
+
+                string jsonText = Encoding.UTF8.GetString(itemData, jsonOffset, itemData.Length - jsonOffset);
+                NwItem? item = deserializeJson(jsonText);
                 if (item is { IsValid: true })
                 {
                     return item;
@@ -2455,15 +2482,17 @@ public sealed class PlayerStallEventManager : IPlayerStallEventBroadcaster
             }
             catch (Exception ex)
             {
-                Log.Warn(ex, "JSON deserialization failed for item data that looked like JSON. Trying binary GFF.");
+                Log.Warn(ex, "JSON deserialization failed for stall item data.");
             }
+
+            // The binary decoder expects GFF bytes and must never receive JSON, even on failure.
+            return null;
         }
 
-        // Binary GFF fallback — only attempt if data does NOT look like JSON,
-        // or if JSON parsing unexpectedly failed above.
+        // Preserve support for legacy binary records without cross-format fallback.
         try
         {
-            NwItem? item = NwItem.Deserialize(itemData);
+            NwItem? item = deserializeBinary(itemData);
             if (item is { IsValid: true })
             {
                 Log.Info("Deserialized item {ItemName} using binary GFF format.", item.Name);
@@ -2473,12 +2502,23 @@ public sealed class PlayerStallEventManager : IPlayerStallEventBroadcaster
         }
         catch (Exception ex)
         {
-            Log.Warn(ex, "Binary GFF deserialization also failed.");
+            Log.Warn(ex, "Binary GFF deserialization failed.");
         }
 
-        Log.Error("All deserialization attempts failed for item data ({ByteCount} bytes, first byte 0x{FirstByte:X2}).",
+        Log.Error("Binary deserialization failed for item data ({ByteCount} bytes, first byte 0x{FirstByte:X2}).",
             itemData.Length, itemData[0]);
         return null;
+    }
+
+    internal static int GetItemJsonOffset(ReadOnlySpan<byte> itemData)
+    {
+        int offset = itemData.StartsWith("\uFEFF"u8) ? 3 : 0;
+        while (offset < itemData.Length && itemData[offset] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+        {
+            offset++;
+        }
+
+        return offset < itemData.Length && itemData[offset] is (byte)'{' or (byte)'[' ? offset : -1;
     }
 
     private static async Task<string> ResolveBuyerDisplayNameAsync(NwCreature creature, NwPlayer player)
@@ -2698,8 +2738,9 @@ public sealed class PlayerStallEventManager : IPlayerStallEventBroadcaster
         }
     }
 
-    private static void ApplyReclaimedItemMetadata(NwItem item, PlayerStall stall, StallProduct product)
+    private static async Task ApplyReclaimedItemMetadataAsync(NwItem item, PlayerStall stall, StallProduct product)
     {
+        await NwTask.SwitchToMainThread();
         if (item is not { IsValid: true })
         {
             return;
@@ -3261,7 +3302,8 @@ public sealed class PlayerStallEventManager : IPlayerStallEventBroadcaster
             return items;
         }
 
-        if (!_characters.TryGetPlayer(personaGuid, out NwPlayer? player) || player is null)
+        NwPlayer? player = await ResolvePlayerAsync(personaGuid).ConfigureAwait(false);
+        if (player is null)
         {
             return items;
         }

@@ -13,6 +13,7 @@ public class PlayerStallServiceTests
 {
     private Mock<IPlayerShopRepository> _shops = null!;
     private PlayerStallService _service = null!;
+    private Mock<IPlayerStallAppearanceUpdater> _appearance = null!;
     private PlayerStall _persisted = null!;
     private List<PlayerStallMember> _capturedMembers = null!;
     private StallProduct _persistedProduct = null!;
@@ -23,7 +24,10 @@ public class PlayerStallServiceTests
     public void SetUp()
     {
         _shops = new Mock<IPlayerShopRepository>();
-        _service = new PlayerStallService(_shops.Object);
+        _appearance = new Mock<IPlayerStallAppearanceUpdater>();
+        _appearance.Setup(a => a.UpdateAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>()))
+            .Returns(Task.CompletedTask);
+        _service = new PlayerStallService(_shops.Object, _appearance.Object);
         _persisted = CreateStall();
         _capturedMembers = new List<PlayerStallMember>();
         _persistedProduct = new StallProduct
@@ -153,6 +157,7 @@ public class PlayerStallServiceTests
         PlayerStallServiceResult result = await _service.ClaimAsync(request, CancellationToken.None);
 
         Assert.That(result.Success, Is.True);
+        _appearance.Verify(a => a.UpdateAsync(_persisted.AreaResRef, _persisted.Tag, "Aria Moonwhisper's Stall", true), Times.Once);
         Assert.That(result.Data, Is.Not.Null);
         Assert.That(result.Data!["stallId"], Is.EqualTo(_persisted.Id));
         Assert.Multiple(() =>
@@ -176,6 +181,39 @@ public class PlayerStallServiceTests
             Assert.That(ownerMember.CanConfigureSettings, Is.True);
             Assert.That(ownerMember.CanCollectEarnings, Is.True);
         });
+    }
+
+    [TestCase("claim")]
+    [TestCase("release")]
+    [TestCase("rename")]
+    public async Task AppearanceChanges_AwaitWorldUpdateBeforeCompleting(string operation)
+    {
+        Guid ownerGuid = Guid.NewGuid();
+        PersonaId owner = PersonaId.FromCharacter(CharacterId.From(ownerGuid));
+        _persisted.OwnerCharacterId = ownerGuid;
+        _persisted.OwnerPersonaId = owner.ToString();
+
+        TaskCompletionSource completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _appearance
+            .Setup(a => a.UpdateAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>()))
+            .Returns(completion.Task);
+
+        Task<PlayerStallServiceResult> pending = operation switch
+        {
+            "claim" => _service.ClaimAsync(new ClaimPlayerStallRequest(
+                _persisted.Id, _persisted.AreaResRef, _persisted.Tag, owner, _playerPersona,
+                "Owner", null, true, DateTime.UtcNow, DateTime.UtcNow.AddDays(1))),
+            "release" => _service.ReleaseAsync(new ReleasePlayerStallRequest(
+                _persisted.Id, owner, false, DateTime.UtcNow, _persisted.AreaResRef, _persisted.Tag)),
+            "rename" => _service.RenameStallAsync(new RenameStallRequest(
+                _persisted.Id, owner, "New Name", _persisted.AreaResRef, _persisted.Tag)),
+            _ => throw new ArgumentOutOfRangeException(nameof(operation))
+        };
+
+        Assert.That(pending.IsCompleted, Is.False);
+        completion.SetResult();
+        PlayerStallServiceResult result = await pending.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.That(result.Success, Is.True);
     }
 
     [Test]

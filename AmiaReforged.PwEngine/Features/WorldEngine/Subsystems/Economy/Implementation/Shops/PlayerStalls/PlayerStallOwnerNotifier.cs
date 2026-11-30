@@ -26,12 +26,12 @@ public sealed class RuntimePlayerStallOwnerNotifier : IPlayerStallOwnerNotifier
             return;
         }
 
+        await NwTask.SwitchToMainThread();
+
         if (!_characters.TryGetPlayer(ownerCharacterId.Value, out NwPlayer? player) || player is null)
         {
             return;
         }
-
-        await NwTask.SwitchToMainThread();
 
         if (player.IsValid)
         {
