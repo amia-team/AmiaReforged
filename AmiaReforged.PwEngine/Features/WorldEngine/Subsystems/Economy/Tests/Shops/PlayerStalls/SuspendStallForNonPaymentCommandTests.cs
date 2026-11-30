@@ -4,11 +4,14 @@ using System.Threading;
 using System.Threading.Tasks;
 using AmiaReforged.PwEngine.Database;
 using AmiaReforged.PwEngine.Database.Entities.Economy.Shops;
+using AmiaReforged.PwEngine.Database.Entities.Economy.Treasuries;
 using AmiaReforged.PwEngine.Features.WorldEngine.SharedKernel.Commands;
 using AmiaReforged.PwEngine.Features.WorldEngine.SharedKernel.Events;
 using AmiaReforged.PwEngine.Features.WorldEngine.Subsystems.Economy.Implementation.Shops.PlayerStalls;
 using AmiaReforged.PwEngine.Features.WorldEngine.Subsystems.Economy.Implementation.Shops.PlayerStalls.Commands;
 using AmiaReforged.PwEngine.Features.WorldEngine.Subsystems.Economy.Implementation.Shops.PlayerStalls.Events;
+using AmiaReforged.PwEngine.Features.WorldEngine.Subsystems.Economy.Tests.Treasuries;
+using Microsoft.EntityFrameworkCore;
 using Moq;
 using NUnit.Framework;
 
@@ -25,7 +28,6 @@ public class SuspendStallForNonPaymentCommandTests
     private Mock<IPlayerShopRepository> _shopRepo = null!;
     private Mock<IEventBus> _eventBus = null!;
     private Mock<IPlayerStallInventoryCustodian> _inventoryCustodian = null!;
-    private Mock<IReeveFundsService> _reeveFunds = null!;
     private SuspendStallForNonPaymentCommandHandler _handler = null!;
     private PlayerStall _testStall = null!;
 
@@ -35,7 +37,6 @@ public class SuspendStallForNonPaymentCommandTests
         _shopRepo = new Mock<IPlayerShopRepository>(MockBehavior.Strict);
         _eventBus = new Mock<IEventBus>(MockBehavior.Strict);
         _inventoryCustodian = new Mock<IPlayerStallInventoryCustodian>(MockBehavior.Strict);
-        _reeveFunds = new Mock<IReeveFundsService>(MockBehavior.Strict);
 
         _testStall = new PlayerStall
         {
@@ -59,8 +60,7 @@ public class SuspendStallForNonPaymentCommandTests
         _handler = new SuspendStallForNonPaymentCommandHandler(
             _shopRepo.Object,
             _eventBus.Object,
-            _inventoryCustodian.Object,
-            _reeveFunds.Object);
+            _inventoryCustodian.Object);
     }
 
     #region Command Creation Tests
@@ -309,83 +309,48 @@ public class SuspendStallForNonPaymentCommandTests
 
     #region Vault Deposit Tests
 
-    [Test]
-    public async Task HandleAsync_AfterGracePeriod_DepositsEscrowToVault()
+    [TestCase(0)]
+    [TestCase(50)]
+    public async Task HandleAsync_AfterGracePeriod_SettlesEscrowOnRelease(int escrow)
     {
-        // Arrange
         _testStall.SuspendedUtc = DateTime.UtcNow.AddHours(-2);
-        _testStall.EscrowBalance = 500; // Has escrow to deposit
+        _testStall.EscrowBalance = escrow;
+        Guid formerOwner = _testStall.OwnerCharacterId!.Value;
+        DbContextOptions<PwEngineContext> options = new DbContextOptionsBuilder<PwEngineContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options;
+        InMemoryContextFactory factory = new(options);
+        PlayerShopRepository shops = new(factory);
+        shops.AddStall(_testStall);
+        SuspendStallForNonPaymentCommandHandler handler = new(shops, _eventBus.Object, _inventoryCustodian.Object);
 
         SuspendStallForNonPaymentCommand command = SuspendStallForNonPaymentCommand.Create(
             _testStall.Id, "Grace period expired", DateTime.UtcNow, TimeSpan.FromHours(1));
 
-        _shopRepo.Setup(r => r.GetShopById(_testStall.Id)).Returns(_testStall);
-
-        _shopRepo.Setup(r => r.UpdateShop(_testStall.Id, It.IsAny<Action<PlayerStall>>()))
-            .Callback<long, Action<PlayerStall>>((id, action) => action(_testStall))
-            .Returns(true);
-
-        _reeveFunds.Setup(r => r.DepositHeldFundsAsync(
-                It.IsAny<SharedKernel.Personas.PersonaId>(),
-                _testStall.AreaResRef,
-                500,
-                It.Is<string>(s => s.Contains("eviction escrow")),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(CommandResult.Ok());
-
-        _inventoryCustodian.Setup(c => c.TransferInventoryToMarketReeveAsync(_testStall, It.IsAny<CancellationToken>()))
+        _inventoryCustodian.Setup(c => c.TransferInventoryToMarketReeveAsync(
+                It.Is<PlayerStall>(s => s.Id == _testStall.Id), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
 
         _eventBus.Setup(e => e.PublishAsync(It.IsAny<StallOwnershipReleasedEvent>(), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
 
-        // Act
-        CommandResult result = await _handler.HandleAsync(command);
+        CommandResult result = await handler.HandleAsync(command);
 
-        // Assert
-        Assert.That(result.Success, Is.True);
-        Assert.That(_testStall.EscrowBalance, Is.EqualTo(0)); // Escrow cleared
-        _reeveFunds.Verify(r => r.DepositHeldFundsAsync(
-            It.IsAny<SharedKernel.Personas.PersonaId>(),
-            _testStall.AreaResRef,
-            500,
-            It.Is<string>(s => s.Contains("eviction escrow")),
-            It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    [Test]
-    public async Task HandleAsync_AfterGracePeriod_WithZeroEscrow_DoesNotDepositToVault()
-    {
-        // Arrange
-        _testStall.SuspendedUtc = DateTime.UtcNow.AddHours(-2);
-        _testStall.EscrowBalance = 0; // No escrow
-
-        SuspendStallForNonPaymentCommand command = SuspendStallForNonPaymentCommand.Create(
-            _testStall.Id, "Grace period expired", DateTime.UtcNow, TimeSpan.FromHours(1));
-
-        _shopRepo.Setup(r => r.GetShopById(_testStall.Id)).Returns(_testStall);
-
-        _shopRepo.Setup(r => r.UpdateShop(_testStall.Id, It.IsAny<Action<PlayerStall>>()))
-            .Callback<long, Action<PlayerStall>>((id, action) => action(_testStall))
-            .Returns(true);
-
-        _inventoryCustodian.Setup(c => c.TransferInventoryToMarketReeveAsync(_testStall, It.IsAny<CancellationToken>()))
-            .Returns(Task.CompletedTask);
-
-        _eventBus.Setup(e => e.PublishAsync(It.IsAny<StallOwnershipReleasedEvent>(), It.IsAny<CancellationToken>()))
-            .Returns(Task.CompletedTask);
-
-        // Act
-        CommandResult result = await _handler.HandleAsync(command);
-
-        // Assert
-        Assert.That(result.Success, Is.True);
-        _reeveFunds.Verify(r => r.DepositHeldFundsAsync(
-            It.IsAny<SharedKernel.Personas.PersonaId>(),
-            It.IsAny<string>(),
-            It.IsAny<int>(),
-            It.IsAny<string>(),
-            It.IsAny<CancellationToken>()), Times.Never);
+        Assert.That(result.Success, Is.True, result.ErrorMessage);
+        using PwEngineContext persisted = factory.CreateDbContext();
+        PlayerStall released = persisted.PlayerStalls.Single();
+        Assert.That(released.OwnerCharacterId, Is.Null);
+        Assert.That(released.EscrowBalance, Is.Zero);
+        if (escrow > 0)
+        {
+            Vault vault = persisted.Vaults.Single();
+            Assert.That(vault.OwnerCharacterId, Is.EqualTo(formerOwner));
+            Assert.That(vault.Balance, Is.EqualTo(escrow));
+        }
+        else
+        {
+            Assert.That(persisted.Vaults.Count(), Is.Zero);
+        }
     }
 
     #endregion

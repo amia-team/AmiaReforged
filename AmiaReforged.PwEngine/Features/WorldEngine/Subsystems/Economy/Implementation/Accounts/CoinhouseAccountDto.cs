@@ -14,5 +14,7 @@ public sealed record CoinhouseAccountDto
     public CoinhouseDto? Coinhouse { get; init; }
     public IReadOnlyList<CoinhouseAccountHolderDto> Holders { get; init; } = Array.Empty<CoinhouseAccountHolderDto>();
 
+    internal int? DebitAtLoad { get; init; }
+
     public int Balance => Debit - Credit;
 }

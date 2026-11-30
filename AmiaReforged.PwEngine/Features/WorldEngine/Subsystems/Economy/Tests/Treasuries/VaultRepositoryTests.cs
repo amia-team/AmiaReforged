@@ -65,6 +65,20 @@ public class VaultRepositoryTests
     }
 
     [Test]
+    public async Task DepositAndWithdraw_WhenBalanceExceedsIntMaxValue_PreservesTheRemainder()
+    {
+        Guid owner = Guid.NewGuid();
+        const string area = "test_area";
+
+        await _repo.DepositAsync(owner, area, int.MaxValue);
+        await _repo.DepositAsync(owner, area, 200);
+
+        Assert.That(await _repo.GetBalanceAsync(owner, area), Is.EqualTo(int.MaxValue));
+        Assert.That(await _repo.WithdrawAsync(owner, area, int.MaxValue), Is.EqualTo(int.MaxValue));
+        Assert.That(await _repo.GetBalanceAsync(owner, area), Is.EqualTo(200));
+    }
+
+    [Test]
     public async Task Withdraw_ClampsToBalance()
     {
         Guid owner = Guid.NewGuid();

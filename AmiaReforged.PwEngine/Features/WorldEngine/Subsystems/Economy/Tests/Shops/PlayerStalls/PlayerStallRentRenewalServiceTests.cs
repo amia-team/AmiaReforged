@@ -3,10 +3,14 @@ using AmiaReforged.PwEngine.Database.Entities.Economy.Shops;
 using AmiaReforged.PwEngine.Database.Entities.Economy.Treasuries;
 using AmiaReforged.PwEngine.Features.WorldEngine.SharedKernel.Commands;
 using AmiaReforged.PwEngine.Features.WorldEngine.SharedKernel.ValueObjects;
+using AmiaReforged.PwEngine.Features.WorldEngine.Subsystems.Economy.Implementation.Accounts;
 using AmiaReforged.PwEngine.Features.WorldEngine.Subsystems.Economy.Implementation.Commands;
 using AmiaReforged.PwEngine.Features.WorldEngine.Subsystems.Economy.Implementation.Shops.PlayerStalls;
 using AmiaReforged.PwEngine.Features.WorldEngine.Subsystems.Economy.Implementation.Shops.PlayerStalls.Commands;
+using AmiaReforged.PwEngine.Features.WorldEngine.Subsystems.Economy.Tests.Treasuries;
 using Anvil.API;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Moq;
 using NUnit.Framework;
 
@@ -275,6 +279,144 @@ public class PlayerStallRentRenewalServiceTests
         _custodian.Verify(
             c => c.TransferInventoryToMarketReeveAsync(It.IsAny<PlayerStall>(), It.IsAny<CancellationToken>()),
             Times.Never);
+    }
+
+    [TestCase(false, false, 40)]
+    [TestCase(true, true, 40)]
+    [TestCase(true, false, 40)]
+    [TestCase(false, false, int.MaxValue)]
+    [TestCase(true, true, int.MaxValue)]
+    public async Task RunSingleCycleAsync_WhenEmptyStallHasEscrow_SettlesItOnceAndAllowsNewClaim(
+        bool linkedAccount, bool accountExists, int startingBalance)
+    {
+        const int escrow = 8_255_000;
+        bool creditsCoinhouse = accountExists && startingBalance <= int.MaxValue - escrow;
+        Guid formerOwner = _stall.OwnerCharacterId!.Value;
+        _stall.UpdatedUtc = DateTime.UtcNow.AddHours(-3);
+        _stall.NextRentDueUtc = DateTime.UtcNow.AddMinutes(-5);
+        _stall.EscrowBalance = escrow;
+        _stall.LeaseCoinHouseAccountId = linkedAccount ? Guid.NewGuid() : null;
+        // The renewal setting can change after the original rental payment.
+        _stall.CoinHouseAccountId = linkedAccount ? null : Guid.NewGuid();
+        DbContextOptions<PwEngineContext> options = new DbContextOptionsBuilder<PwEngineContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning))
+            .Options;
+        InMemoryContextFactory factory = new(options);
+        using (PwEngineContext seed = factory.CreateDbContext())
+        {
+            seed.PlayerStalls.Add(_stall);
+            if (accountExists)
+            {
+                seed.CoinHouses.Add(new CoinHouse { Id = 1, Tag = "test_bank", Settlement = 1, EngineId = Guid.NewGuid() });
+                seed.CoinHouseAccounts.Add(new CoinHouseAccount
+                {
+                    Id = _stall.LeaseCoinHouseAccountId!.Value,
+                    Debit = startingBalance,
+                    Credit = 0,
+                    CoinHouseId = 1
+                });
+            }
+            else
+            {
+                seed.Vaults.Add(new Vault
+                {
+                    OwnerCharacterId = formerOwner,
+                    AreaResRef = _stall.AreaResRef,
+                    Balance = startingBalance
+                });
+            }
+            seed.SaveChanges();
+        }
+
+        PlayerShopRepository shops = new(factory);
+        PersistentCoinhouseRepository banks = new(factory);
+        CoinhouseAccountDto? accountBeforeRelease = creditsCoinhouse
+            ? await banks.GetAccountForAsync(_stall.LeaseCoinHouseAccountId!.Value)
+            : null;
+        using PlayerStallRentRenewalService service = new(
+            shops, _worldEngine.Object, _notifier.Object, _events.Object, _custodian.Object,
+            _coinhouses.Object, _reeveFunds.Object);
+        await service.RunSingleCycleAsync(CancellationToken.None);
+        await service.RunSingleCycleAsync(CancellationToken.None);
+        if (creditsCoinhouse)
+        {
+            Assert.That(accountBeforeRelease, Is.Not.Null);
+            Assert.ThrowsAsync<DbUpdateConcurrencyException>(() =>
+                banks.SaveAccountAsync(accountBeforeRelease! with { Debit = startingBalance - 1 }));
+        }
+
+        PlayerStall released = shops.GetShopById(_stall.Id)!;
+        Assert.That(released.OwnerCharacterId, Is.Null);
+        Assert.That(released.EscrowBalance, Is.Zero);
+        Guid newOwner = Guid.NewGuid();
+        DateTime leaseStart = DateTime.UtcNow;
+        PlayerStallDomainResult<Action<PlayerStall>> claim = PlayerStallAggregate.FromEntity(released).TryClaim(
+            newOwner, new PlayerStallClaimOptions($"Character:{newOwner}", "Player:NEW", "New renter",
+                null, false, leaseStart, leaseStart.AddDays(1)));
+        Assert.That(claim.Success, Is.True);
+        Assert.That(shops.UpdateShopWithMembers(_stall.Id, claim.Payload!, []), Is.True);
+
+        using PwEngineContext result = factory.CreateDbContext();
+        PlayerStall reRented = result.PlayerStalls.Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That(reRented.OwnerCharacterId, Is.EqualTo(newOwner));
+            Assert.That(reRented.EscrowBalance, Is.Zero);
+            if (creditsCoinhouse)
+            {
+                Assert.That(result.CoinHouseAccounts.Single().Debit, Is.EqualTo(startingBalance + escrow));
+                Assert.That(result.Vaults.Count(), Is.Zero);
+            }
+            else
+            {
+                Vault vault = result.Vaults.Single();
+                Assert.That(vault.OwnerCharacterId, Is.EqualTo(formerOwner));
+                Assert.That(vault.AreaResRef, Is.EqualTo(_stall.AreaResRef));
+                Assert.That(vault.Balance, Is.EqualTo((accountExists ? 0L : startingBalance) + escrow));
+            }
+        });
+    }
+
+    [Test]
+    public void UpdateShopWithMembers_WhenVacantStallHasLegacyEscrow_ClaimsWithNoInheritedBalance()
+    {
+        const int legacyEscrow = 1_500;
+        Guid newOwner = Guid.NewGuid();
+        _stall.OwnerCharacterId = null;
+        _stall.OwnerPersonaId = null;
+        _stall.IsActive = false;
+        _stall.EscrowBalance = legacyEscrow;
+        DbContextOptions<PwEngineContext> options = new DbContextOptionsBuilder<PwEngineContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning))
+            .Options;
+        InMemoryContextFactory factory = new(options);
+        PlayerShopRepository shops = new(factory);
+        shops.AddStall(_stall);
+
+        DateTime leaseStart = DateTime.UtcNow;
+        PlayerStallDomainResult<Action<PlayerStall>> claim = PlayerStallAggregate.FromEntity(_stall).TryClaim(
+            newOwner, new PlayerStallClaimOptions($"Character:{newOwner}", "Player:NEW", "New renter",
+                null, false, leaseStart, leaseStart.AddDays(1)));
+        Assert.That(claim.Success, Is.True);
+        Assert.That(shops.UpdateShopWithMembers(_stall.Id, claim.Payload!, []), Is.True);
+
+        using PwEngineContext result = factory.CreateDbContext();
+        PlayerStall rented = result.PlayerStalls.Single();
+        Vault reserve = result.Vaults.Single();
+        PlayerStallLedgerEntry entry = result.PlayerStallLedgerEntries.Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That(rented.OwnerCharacterId, Is.EqualTo(newOwner));
+            Assert.That(rented.EscrowBalance, Is.Zero);
+            Assert.That(reserve.OwnerCharacterId, Is.EqualTo(Guid.Empty));
+            Assert.That(reserve.AreaResRef, Is.EqualTo(_stall.AreaResRef));
+            Assert.That(reserve.Balance, Is.EqualTo(legacyEscrow));
+            Assert.That(entry.StallId, Is.EqualTo(_stall.Id));
+            Assert.That(entry.Amount, Is.EqualTo(-legacyEscrow));
+            Assert.That(entry.OwnerCharacterId, Is.Null);
+        });
     }
 
     [Test]

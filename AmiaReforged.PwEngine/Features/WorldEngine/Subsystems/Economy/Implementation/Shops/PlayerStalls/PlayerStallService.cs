@@ -75,7 +75,15 @@ public sealed class PlayerStallService : IPlayerStallService
         }
 
         IEnumerable<PlayerStallMember> members = BuildMembers(request);
-        bool updated = _shops.UpdateShopWithMembers(request.StallId, domainResult.Payload!, members);
+        bool updated = _shops.UpdateShopWithMembers(request.StallId, entity =>
+        {
+            if (entity.OwnerCharacterId != stall.OwnerCharacterId || entity.LeaseStartUtc != stall.LeaseStartUtc)
+            {
+                throw new InvalidOperationException("Stall lease changed before it could be claimed.");
+            }
+
+            domainResult.Payload!(entity);
+        }, members);
         if (!updated)
         {
             return PlayerStallServiceResult.Fail(
@@ -187,7 +195,15 @@ public sealed class PlayerStallService : IPlayerStallService
             return PlayerStallServiceResult.Fail(error, message);
         }
 
-        bool updated = _shops.UpdateShop(request.StallId, domainResult.Payload!);
+        bool updated = _shops.UpdateShop(request.StallId, entity =>
+        {
+            if (entity.OwnerCharacterId != stall.OwnerCharacterId || entity.LeaseStartUtc != stall.LeaseStartUtc)
+            {
+                throw new InvalidOperationException("Stall lease changed before it could be released.");
+            }
+
+            domainResult.Payload!(entity);
+        });
         if (!updated)
         {
             return PlayerStallServiceResult.Fail(
@@ -405,7 +421,16 @@ public sealed class PlayerStallService : IPlayerStallService
 
         PlayerStallWithdrawal withdrawal = domainResult.Payload!;
 
-        bool updated = _shops.UpdateShop(request.StallId, withdrawal.Apply);
+        bool updated = _shops.UpdateShop(request.StallId, entity =>
+        {
+            if (entity.OwnerCharacterId != stall.OwnerCharacterId || entity.LeaseStartUtc != stall.LeaseStartUtc ||
+                !entity.IsActive || entity.EscrowBalance < withdrawal.Amount)
+            {
+                throw new InvalidOperationException("Stall lease or escrow changed before the withdrawal.");
+            }
+
+            withdrawal.Apply(entity);
+        });
         if (!updated)
         {
             return Task.FromResult(PlayerStallServiceResult.Fail(

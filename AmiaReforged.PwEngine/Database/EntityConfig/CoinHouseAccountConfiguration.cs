@@ -15,6 +15,7 @@ public class CoinHouseAccountConfiguration : IEntityTypeConfiguration<CoinHouseA
         builder.HasKey(x => x.Id);
 
         builder.Property(x => x.Debit)
+            .IsConcurrencyToken()
             .IsRequired();
 
         builder.Property(x => x.Credit)

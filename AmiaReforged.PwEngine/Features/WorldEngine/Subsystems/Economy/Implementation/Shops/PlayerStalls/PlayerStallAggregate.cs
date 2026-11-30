@@ -38,6 +38,7 @@ public sealed class PlayerStallAggregate
             stall.OwnerPlayerPersonaId = options.OwnerPlayerPersonaId;
             stall.OwnerDisplayName = options.OwnerDisplayName;
             stall.CoinHouseAccountId = options.CoinHouseAccountId;
+            stall.LeaseCoinHouseAccountId = options.CoinHouseAccountId;
             stall.HoldEarningsInStall = options.HoldEarningsInStall;
             stall.LeaseStartUtc = options.LeaseStartUtc;
             stall.NextRentDueUtc = options.NextRentDueUtc;

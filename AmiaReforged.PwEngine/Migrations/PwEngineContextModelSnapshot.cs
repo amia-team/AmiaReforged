@@ -431,6 +431,10 @@ namespace AmiaReforged.PwEngine.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_rent_paid_utc");
 
+                    b.Property<Guid?>("LeaseCoinHouseAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("lease_coinhouse_account_id");
+
                     b.Property<DateTime>("LeaseStartUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("lease_start_utc");
@@ -482,6 +486,7 @@ namespace AmiaReforged.PwEngine.Migrations
                         .HasColumnName("stall_tag");
 
                     b.Property<DateTime>("UpdatedUtc")
+                        .IsConcurrencyToken()
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_utc")
@@ -1208,6 +1213,7 @@ namespace AmiaReforged.PwEngine.Migrations
                         .HasColumnType("integer");
 
                     b.Property<int>("Debit")
+                        .IsConcurrencyToken()
                         .HasColumnType("integer");
 
                     b.Property<DateTime?>("LastAccessedAt")
@@ -1309,8 +1315,9 @@ namespace AmiaReforged.PwEngine.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
-                    b.Property<int>("Balance")
-                        .HasColumnType("integer");
+                    b.Property<long>("Balance")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
 
                     b.Property<DateTime>("CreatedAtUtc")
                         .ValueGeneratedOnAdd()

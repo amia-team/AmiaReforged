@@ -33,7 +33,6 @@ public class PlayerStallCommand : IChatCommand
     private readonly ICommandDispatcher _commandDispatcher;
     private readonly IPlayerStallInventoryCustodian _inventoryCustodian;
     private readonly IEventBus _eventBus;
-    private readonly IReeveFundsService _reeveFunds;
 
     public PlayerStallCommand(
         IPlayerShopRepository shops,
@@ -42,8 +41,7 @@ public class PlayerStallCommand : IChatCommand
         RuntimeCharacterService characters,
         ICommandDispatcher commandDispatcher,
         IPlayerStallInventoryCustodian inventoryCustodian,
-        IEventBus eventBus,
-        IReeveFundsService reeveFunds)
+        IEventBus eventBus)
     {
         _shops = shops ?? throw new ArgumentNullException(nameof(shops));
         _windowDirector = windowDirector ?? throw new ArgumentNullException(nameof(windowDirector));
@@ -52,7 +50,6 @@ public class PlayerStallCommand : IChatCommand
         _commandDispatcher = commandDispatcher ?? throw new ArgumentNullException(nameof(commandDispatcher));
         _inventoryCustodian = inventoryCustodian ?? throw new ArgumentNullException(nameof(inventoryCustodian));
         _eventBus = eventBus ?? throw new ArgumentNullException(nameof(eventBus));
-        _reeveFunds = reeveFunds ?? throw new ArgumentNullException(nameof(reeveFunds));
     }
 
     public string Command => "./playerstall";
@@ -235,7 +232,7 @@ public class PlayerStallCommand : IChatCommand
 
             if (escrowBalance > 0)
             {
-                caller.SendServerMessage($"Stall has {escrowBalance} gp in escrow. Transferring to Market Reeve vault...", ColorConstants.Cyan);
+                caller.SendServerMessage($"Stall has {escrowBalance} gp in escrow to return to the former owner.", ColorConstants.Cyan);
             }
 
             // Transfer inventory to market reeve custody FIRST (off main thread is OK)
@@ -254,52 +251,20 @@ public class PlayerStallCommand : IChatCommand
                 transferError = ex.Message;
             }
 
-            // Deposit escrow to vault BEFORE clearing ownership
-            bool escrowSuccess = false;
-            string? escrowError = null;
-
-            if (escrowBalance > 0 && !string.IsNullOrWhiteSpace(formerPersonaId))
-            {
-                try
-                {
-                    PersonaId persona = PersonaId.Parse(formerPersonaId);
-                    CommandResult vaultResult = await _reeveFunds.DepositHeldFundsAsync(
-                        persona,
-                        areaResRef,
-                        escrowBalance,
-                        $"Stall {stall.Id} DM suspension escrow",
-                        CancellationToken.None).ConfigureAwait(false);
-
-                    if (vaultResult.Success)
-                    {
-                        Log.Info("Deposited {Amount} gp escrow to vault for DM-suspended stall {StallId} owner {Persona}",
-                            escrowBalance, stall.Id, persona);
-                        escrowSuccess = true;
-                    }
-                    else
-                    {
-                        Log.Warn("Failed to deposit escrow to vault for stall {StallId}: {Error}",
-                            stall.Id, vaultResult.ErrorMessage);
-                        escrowError = vaultResult.ErrorMessage;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Log.Error(ex, "Error depositing escrow to vault for stall {StallId}", stall.Id);
-                    escrowError = ex.Message;
-                }
-            }
-
             // Clear ownership and deactivate stall
             bool updated = _shops.UpdateShop(stall.Id, entity =>
             {
+                if (entity.OwnerCharacterId != formerOwnerId || entity.LeaseStartUtc != stall.LeaseStartUtc)
+                {
+                    throw new InvalidOperationException("Stall lease changed before it could be suspended.");
+                }
+
                 entity.OwnerCharacterId = null;
                 entity.OwnerPersonaId = null;
                 entity.OwnerPlayerPersonaId = null;
                 entity.OwnerDisplayName = null;
                 entity.CoinHouseAccountId = null;
                 entity.HoldEarningsInStall = false;
-                entity.EscrowBalance = 0;  // Zero out escrow (already deposited to vault)
                 entity.CurrentTenureGrossSales = 0;
                 entity.CurrentTenureNetEarnings = 0;
                 entity.SuspendedUtc = now;
@@ -343,18 +308,6 @@ public class PlayerStallCommand : IChatCommand
             else if (transferError != null)
             {
                 caller.SendServerMessage($"Warning: Failed to transfer some inventory items: {transferError}", ColorConstants.Yellow);
-            }
-
-            if (escrowBalance > 0)
-            {
-                if (escrowSuccess)
-                {
-                    caller.SendServerMessage($"Escrow balance of {escrowBalance} gp has been transferred to the Market Reeve vault.", ColorConstants.Lime);
-                }
-                else if (escrowError != null)
-                {
-                    caller.SendServerMessage($"Warning: Failed to transfer escrow to vault: {escrowError}", ColorConstants.Yellow);
-                }
             }
 
             caller.SendServerMessage($"Stall '{stall.Tag}' has been suspended and {formerOwnerName} has been evicted.", ColorConstants.Lime);

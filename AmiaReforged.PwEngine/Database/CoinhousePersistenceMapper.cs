@@ -32,6 +32,7 @@ internal static class CoinhousePersistenceMapper
         {
             Id = entity.Id,
             Debit = entity.Debit,
+            DebitAtLoad = entity.Debit,
             Credit = entity.Credit,
             CoinHouseId = entity.CoinHouseId,
             OpenedAt = entity.OpenedAt,

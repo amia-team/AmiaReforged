@@ -13,7 +13,7 @@ using NLog;
 namespace AmiaReforged.PwEngine.Database;
 
 [ServiceBinding(typeof(ICoinhouseRepository))]
-public class PersistentCoinhouseRepository(PwContextFactory factory) : ICoinhouseRepository
+public class PersistentCoinhouseRepository(IDbContextFactory<PwEngineContext> factory) : ICoinhouseRepository
 {
     private static readonly Logger Log = LogManager.GetCurrentClassLogger();
 
@@ -70,6 +70,11 @@ public class PersistentCoinhouseRepository(PwContextFactory factory) : ICoinhous
         }
         else
         {
+            if (account.DebitAtLoad is int debitAtLoad && existing.Debit != debitAtLoad)
+            {
+                throw new DbUpdateConcurrencyException("Coinhouse account balance changed since it was loaded.");
+            }
+
             existing.UpdateFrom(account);
             SyncAccountHolders(ctx, existing, account.Holders);
         }

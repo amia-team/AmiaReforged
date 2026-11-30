@@ -420,10 +420,16 @@ public sealed class PlayerStallRentRenewalService : IDisposable
         string? ownerPersonaId = stall.OwnerPersonaId;
         Guid? coinhouseAccountId = stall.CoinHouseAccountId;
         string? settlementTag = stall.SettlementTag;
+        DateTime updatedUtc = stall.UpdatedUtc;
 
         // Release the stall
         bool released = _shops.UpdateShop(stall.Id, entity =>
         {
+            if (entity.UpdatedUtc != updatedUtc || entity.OwnerCharacterId != ownerCharacterId || !entity.IsActive)
+            {
+                throw new InvalidOperationException("Stall changed before it could be released for inactivity.");
+            }
+
             entity.OwnerCharacterId = null;
             entity.OwnerPersonaId = null;
             entity.OwnerPlayerPersonaId = null;

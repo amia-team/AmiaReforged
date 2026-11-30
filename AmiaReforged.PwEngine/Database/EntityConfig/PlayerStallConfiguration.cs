@@ -46,6 +46,9 @@ public sealed class PlayerStallConfiguration : IEntityTypeConfiguration<PlayerSt
         builder.Property(s => s.CoinHouseAccountId)
             .HasColumnName("coinhouse_account_id");
 
+        builder.Property(s => s.LeaseCoinHouseAccountId)
+            .HasColumnName("lease_coinhouse_account_id");
+
         builder.Property(s => s.HoldEarningsInStall)
             .HasColumnName("hold_earnings_in_stall")
             .HasDefaultValue(false);
@@ -85,6 +88,7 @@ public sealed class PlayerStallConfiguration : IEntityTypeConfiguration<PlayerSt
 
         builder.Property(s => s.UpdatedUtc)
             .HasColumnName("updated_utc")
+            .IsConcurrencyToken()
             .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
         builder.Property(s => s.DeactivatedUtc)

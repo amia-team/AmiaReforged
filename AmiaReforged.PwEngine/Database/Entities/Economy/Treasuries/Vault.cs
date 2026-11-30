@@ -23,7 +23,7 @@ public class Vault
     /// <summary>
     /// Current held funds in gp.
     /// </summary>
-    public required int Balance { get; set; }
+    public required long Balance { get; set; }
 
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;

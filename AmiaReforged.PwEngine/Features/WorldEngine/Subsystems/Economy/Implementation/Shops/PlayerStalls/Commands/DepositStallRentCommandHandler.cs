@@ -56,6 +56,12 @@ public sealed class DepositStallRentCommandHandler : ICommandHandler<DepositStal
 
             bool updated = _shops.UpdateShop(command.StallId, entity =>
             {
+                if (entity.OwnerCharacterId != stall.OwnerCharacterId || entity.LeaseStartUtc != stall.LeaseStartUtc ||
+                    !entity.IsActive)
+                {
+                    throw new InvalidOperationException("Stall lease changed before the escrow deposit.");
+                }
+
                 // Apply the deposit mutation
                 deposit.Apply(entity);
 

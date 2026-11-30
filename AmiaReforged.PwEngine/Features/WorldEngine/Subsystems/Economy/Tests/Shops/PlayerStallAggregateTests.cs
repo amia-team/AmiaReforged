@@ -37,6 +37,7 @@ public class PlayerStallAggregateTests
             Assert.That(persisted.OwnerPlayerPersonaId, Is.EqualTo(options.OwnerPlayerPersonaId));
             Assert.That(persisted.OwnerDisplayName, Is.EqualTo(options.OwnerDisplayName));
             Assert.That(persisted.CoinHouseAccountId, Is.EqualTo(options.CoinHouseAccountId));
+            Assert.That(persisted.LeaseCoinHouseAccountId, Is.EqualTo(options.CoinHouseAccountId));
             Assert.That(persisted.HoldEarningsInStall, Is.True);
             Assert.That(persisted.LeaseStartUtc, Is.EqualTo(options.LeaseStartUtc));
             Assert.That(persisted.NextRentDueUtc, Is.EqualTo(options.NextRentDueUtc));

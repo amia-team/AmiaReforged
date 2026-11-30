@@ -50,7 +50,7 @@ public sealed class VaultRepository : IVaultRepository
         Vault? vault = await db.Vaults
             .AsNoTracking()
             .FirstOrDefaultAsync(v => v.OwnerCharacterId == ownerCharacterId && v.AreaResRef == areaResRef, ct);
-        return vault?.Balance ?? 0;
+        return (int)Math.Min(vault?.Balance ?? 0, int.MaxValue);
     }
 
     public async Task<int> DepositAsync(Guid ownerCharacterId, string areaResRef, int amount, CancellationToken ct = default)
@@ -80,7 +80,7 @@ public sealed class VaultRepository : IVaultRepository
         }
         vault.UpdatedAtUtc = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
-        return vault.Balance;
+        return (int)Math.Min(vault.Balance, int.MaxValue);
     }
 
     public async Task<int> WithdrawAsync(Guid ownerCharacterId, string areaResRef, int amount, CancellationToken ct = default)
@@ -96,7 +96,7 @@ public sealed class VaultRepository : IVaultRepository
             return 0;
         }
 
-        int toWithdraw = Math.Min(vault.Balance, amount);
+        int toWithdraw = (int)Math.Min(vault.Balance, amount);
         vault.Balance -= toWithdraw;
         vault.UpdatedAtUtc = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);

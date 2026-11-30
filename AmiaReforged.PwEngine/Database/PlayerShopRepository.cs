@@ -2,15 +2,17 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using AmiaReforged.PwEngine.Database.Entities.Economy.Shops;
+using AmiaReforged.PwEngine.Database.Entities.Economy.Treasuries;
 using Anvil.Services;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Storage;
 using NLog;
 
 namespace AmiaReforged.PwEngine.Database;
 
 [ServiceBinding(typeof(IPlayerShopRepository))]
-public class PlayerShopRepository(PwContextFactory factory) : IPlayerShopRepository
+public class PlayerShopRepository(IDbContextFactory<PwEngineContext> factory) : IPlayerShopRepository
 {
     private static readonly Logger Log = LogManager.GetCurrentClassLogger();
 
@@ -149,26 +151,18 @@ public class PlayerShopRepository(PwContextFactory factory) : IPlayerShopReposit
 
     public void UnownShop(long shopId)
     {
-        using PwEngineContext ctx = factory.CreateDbContext();
-
-        try
+        UpdateShop(shopId, shop =>
         {
-            PlayerStall? shop = ctx.PlayerStalls.Find(shopId);
-            if (shop == null) return;
             shop.OwnerCharacterId = null;
             shop.OwnerPersonaId = null;
+            shop.OwnerPlayerPersonaId = null;
             shop.OwnerDisplayName = null;
             shop.CoinHouseAccountId = null;
             shop.HoldEarningsInStall = false;
             // Reset current tenure tracking for new owner
             shop.CurrentTenureGrossSales = 0;
             shop.CurrentTenureNetEarnings = 0;
-            ctx.SaveChanges();
-        }
-        catch (Exception e)
-        {
-            Log.Error(e);
-        }
+        });
     }
 
     public bool UpdateShop(long stallId, Action<PlayerStall> updateAction)
@@ -185,6 +179,7 @@ public class PlayerShopRepository(PwContextFactory factory) : IPlayerShopReposit
 
             updateAction(stall);
             stall.UpdatedUtc = DateTime.UtcNow;
+            SettleEscrowOnOwnershipChange(ctx, stall);
 
             ctx.SaveChanges();
             return true;
@@ -211,6 +206,7 @@ public class PlayerShopRepository(PwContextFactory factory) : IPlayerShopReposit
 
             updateAction(stall);
             stall.UpdatedUtc = DateTime.UtcNow;
+            SettleEscrowOnOwnershipChange(ctx, stall);
 
             List<PlayerStallMember> existing = ctx.PlayerStallMembers
                 .Where(m => m.StallId == stallId)
@@ -252,6 +248,80 @@ public class PlayerShopRepository(PwContextFactory factory) : IPlayerShopReposit
 
             return false;
         }
+    }
+
+    private static void SettleEscrowOnOwnershipChange(PwEngineContext ctx, PlayerStall stall)
+    {
+        // Save the payout and ownership change together so a failed write leaves the former lease intact.
+        EntityEntry<PlayerStall> entry = ctx.Entry(stall);
+        Guid? formerOwnerId = entry.Property(s => s.OwnerCharacterId).OriginalValue;
+        if (formerOwnerId == stall.OwnerCharacterId)
+        {
+            return;
+        }
+
+        if (stall.OwnerCharacterId is null)
+        {
+            stall.LeaseCoinHouseAccountId = null;
+        }
+
+        int amount = entry.Property(s => s.EscrowBalance).OriginalValue;
+        if (amount <= 0)
+        {
+            return;
+        }
+
+        DateTime now = stall.UpdatedUtc;
+        Guid? formerAccountId = entry.Property(s => s.LeaseCoinHouseAccountId).OriginalValue;
+        CoinHouseAccount? account = formerOwnerId.HasValue && formerAccountId.HasValue
+            ? ctx.CoinHouseAccounts.Find(formerAccountId.Value)
+            : null;
+        string description;
+        if (account is not null && account.Debit <= int.MaxValue - amount)
+        {
+            account.Debit += amount;
+            account.LastAccessedAt = now;
+            ctx.CoinHouseTransactions.Add(new CoinHouseTransaction
+            {
+                CoinHouseAccountId = account.Id,
+                IssuerId = formerOwnerId!.Value,
+                IssuerType = IssuerType.Character,
+                Amount = amount,
+                IssuedAt = now,
+                ProcessedAt = now
+            });
+            description = $"Lease escrow transferred to coinhouse account {account.Id}.";
+        }
+        else
+        {
+            // A vacant legacy stall has no verified beneficiary. Keep its balance in Reeve custody for reconciliation.
+            Guid vaultOwnerId = formerOwnerId ?? Guid.Empty;
+            Vault? vault = ctx.Vaults.SingleOrDefault(v =>
+                v.OwnerCharacterId == vaultOwnerId && v.AreaResRef == stall.AreaResRef);
+            if (vault is null)
+            {
+                vault = new Vault { OwnerCharacterId = vaultOwnerId, AreaResRef = stall.AreaResRef, Balance = 0 };
+                ctx.Vaults.Add(vault);
+            }
+
+            vault.Balance = checked(vault.Balance + amount);
+            vault.UpdatedAtUtc = now;
+            description = formerOwnerId.HasValue
+                ? "Lease escrow transferred to the owner's Market Reeve vault."
+                : "Legacy lease escrow transferred to unassigned Market Reeve custody.";
+        }
+
+        stall.EscrowBalance = 0;
+        ctx.PlayerStallLedgerEntries.Add(new PlayerStallLedgerEntry
+        {
+            StallId = stall.Id,
+            OwnerCharacterId = formerOwnerId,
+            OwnerPersonaId = formerOwnerId.HasValue ? entry.Property(s => s.OwnerPersonaId).OriginalValue : null,
+            EntryType = PlayerStallLedgerEntryType.Adjustment,
+            Amount = -amount,
+            Description = description,
+            OccurredUtc = now
+        });
     }
 
     public bool UpdateStallAndProduct(long stallId, long productId, Func<PlayerStall, StallProduct, bool> updateAction)
@@ -549,8 +619,10 @@ public interface IPlayerShopRepository
     void UnownShop(long shopId);
     void AddStall(PlayerStall newStall);
 
+    /// <summary>Persists the stall and settles its prior escrow if the owner changes.</summary>
     bool UpdateShop(long stallId, Action<PlayerStall> updateAction);
 
+    /// <summary>Persists the stall and its memberships, settling any prior escrow if the owner changes.</summary>
     bool UpdateShopWithMembers(long stallId, Action<PlayerStall> updateAction, IEnumerable<PlayerStallMember> members);
 
     bool UpdateStallAndProduct(long stallId, long productId, Func<PlayerStall, StallProduct, bool> updateAction);

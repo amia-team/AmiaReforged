@@ -19,6 +19,7 @@ public class VaultConfiguration : IEntityTypeConfiguration<Vault>
             .IsRequired();
 
         builder.Property(v => v.Balance)
+            .IsConcurrencyToken()
             .IsRequired();
 
         builder.Property(v => v.CreatedAtUtc)

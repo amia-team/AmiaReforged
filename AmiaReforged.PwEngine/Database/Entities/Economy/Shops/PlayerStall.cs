@@ -59,6 +59,11 @@ public class PlayerStall
     public CoinHouseAccount? CoinHouseAccount { get; set; }
 
     /// <summary>
+    /// The account that paid for the current lease at claim time. A cash claim leaves this empty.
+    /// </summary>
+    public Guid? LeaseCoinHouseAccountId { get; set; }
+
+    /// <summary>
     /// When true, profits remain in the stall escrow instead of auto-depositing to the account.
     /// </summary>
     public bool HoldEarningsInStall { get; set; }

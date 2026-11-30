@@ -2201,6 +2201,9 @@ public sealed class PlayerStallEventManager : IPlayerStallEventBroadcaster
                 "Failed to release stall {StallId} after retrieving items: {Error}",
                 request.StallId,
                 releaseResult.ErrorMessage);
+
+            return PlayerStallCloseAndRetrieveAllResult.Fail(
+                releaseResult.ErrorMessage ?? "The stall could not be closed. Please try again.", ColorConstants.Orange);
         }
 
         // Build success message
