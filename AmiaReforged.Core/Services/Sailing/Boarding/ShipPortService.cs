@@ -28,8 +28,11 @@ public sealed class ShipPortService : IDisposable
         physical.StoredExitRequested += RecoverStoredExitAsync;
         physical.PortDisembarkRequested += DisembarkAsync;
     }
+    private volatile bool _disposed;
+
     public void Dispose()
     {
+        _disposed = true;
         physical.StoredExitRequested -= RecoverStoredExitAsync;
         physical.PortDisembarkRequested -= DisembarkAsync;
     }
@@ -211,8 +214,36 @@ public sealed class ShipPortService : IDisposable
     private async Task SaveTransitionAsync(ShipState ship)
     {
         if (persistence.IsEnabled && !await persistence.TrySaveState(ship))
-            Log.Error("Ship transfer committed but persistence failed: ship={0}. Retry a checkpoint before restart.", ship.ShipId);
+        {
+            Log.Error("Ship transfer committed but persistence failed: ship={0}. Retrying until the committed state is saved.", ship.ShipId);
+            _ = PersistCommittedTransitionAsync(ship);
+        }
         await NwTask.SwitchToMainThread();
+    }
+
+    // A committed dock/retrieval has already moved players and cannot be rolled back, so the durable
+    // record must catch up. Retry with backoff until a save succeeds; each attempt captures the ship's
+    // current state, so a retry never writes anything older than what is live.
+    private async Task PersistCommittedTransitionAsync(ShipState ship)
+    {
+        TimeSpan delay = TimeSpan.FromSeconds(2);
+        for (int attempt = 2; ; attempt++)
+        {
+            try
+            {
+                await Task.Delay(delay);
+                await NwTask.SwitchToMainThread();
+                if (_disposed || !registry.IsCurrent(ship)) return;
+                if (await persistence.TrySaveState(ship))
+                {
+                    Log.Info("Ship transfer state persisted: ship={0}, attempt={1}.", ship.ShipId, attempt);
+                    return;
+                }
+                Log.Warn("Ship transfer state still not persisted: ship={0}, attempt={1}; retrying.", ship.ShipId, attempt);
+            }
+            catch (Exception ex) { Log.Error(ex, "Ship transfer persistence retry failed: ship={0}, attempt={1}.", ship.ShipId, attempt); }
+            delay = TimeSpan.FromSeconds(Math.Min(delay.TotalSeconds * 2, 60));
+        }
     }
 
     public async Task<bool> RecoverStoredPlayerAsync(ShipState ship, NwPlayer player)
