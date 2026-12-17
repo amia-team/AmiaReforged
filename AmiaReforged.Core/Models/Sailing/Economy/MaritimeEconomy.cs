@@ -38,7 +38,10 @@ public sealed class MarketCommodity
     public int TargetStock { get; set; }
     public int MaximumStock { get; set; } = 400;
     public int UnitsPerPriceStep { get; set; } = 100;
+    // Each adjustment period, stock moves toward TargetStock (from above or below) by
+    // RecoveryPercent of the gap, or by PeriodSupply units if that is more.
     public int PeriodSupply { get; set; }
+    public int RecoveryPercent { get; set; } = 50;
 }
 public sealed class MaritimeMarket
 {
@@ -46,6 +49,10 @@ public sealed class MaritimeMarket
     public string IslandId { get; set; } = "";
     public int Treasury { get; set; } = 50000;
     public int MaximumTreasury { get; set; } = 1000000;
+    // Each adjustment period moves the treasury this much toward its target, up or down.
+    // Saved economies without these fields pick up the defaults.
+    public int TargetTreasury { get; set; } = 50000;
+    public int TreasuryPerPeriod { get; set; } = 100;
     public DateTime AdjustedAt { get; set; }
     public Dictionary<string, MarketCommodity> Goods { get; set; } = new(StringComparer.Ordinal);
 }
@@ -53,6 +60,8 @@ public sealed class VesselEconomics
 {
     public string ShipId { get; set; } = "";
     public List<MerchantCargo> Cargo { get; set; } = [];
+    public string? CargoOwner { get; set; }
+    public DateTime CargoClaimedAt { get; set; }
     public int MerchantGold { get; set; }
     public long RentalStorageRevision { get; set; }
     public bool RentalStored { get; set; }

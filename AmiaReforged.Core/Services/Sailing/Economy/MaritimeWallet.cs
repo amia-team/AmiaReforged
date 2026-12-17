@@ -9,6 +9,7 @@ public interface IMaritimeWallet
     string Character { get; }
     long Gold { get; }
     bool IsValid { get; }
+    string? Receipt => null;
     void ChangeGold(int delta, string? receipt = null);
 }
 
@@ -33,6 +34,7 @@ public sealed class MaritimeWallet : IMaritimeWallet
         Character = MaritimeIdentity.Hash(Account + ":" + _player.BicFileName);
     }
     public bool IsValid => _player.IsValid && _creature.IsValid && _player.ControlledCreature == _creature && _player.LoginCreature == _creature;
+    public string? Receipt => IsValid ? _creature.GetObjectVariable<LocalVariableString>("SAILING_MARITIME_RECEIPT").Value : null;
     public long Gold => IsValid ? _creature.Gold : -1;
     public void ChangeGold(int delta, string? receipt = null)
     {

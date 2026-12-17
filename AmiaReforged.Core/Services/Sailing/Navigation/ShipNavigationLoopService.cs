@@ -9,13 +9,14 @@ public sealed class ShipNavigationLoopService : IDisposable
     private readonly CancellationTokenSource _stop = new();
     private readonly HelmService _helm;
     private readonly ShipCombatNuiService _combat;
+    private readonly ShipTradeNuiService _trade;
     private static readonly Logger Log = LogManager.GetCurrentClassLogger();
     public Task Completion { get; private set; } = Task.CompletedTask;
     private bool _started;
     private int _disposed;
-    public ShipNavigationLoopService(HelmService helmService, ShipCombatNuiService shipCombatNuiService)
+    public ShipNavigationLoopService(HelmService helmService, ShipCombatNuiService shipCombatNuiService, ShipTradeNuiService trade)
     {
-        _helm = helmService; _combat = shipCombatNuiService;
+        _helm = helmService; _combat = shipCombatNuiService; _trade = trade;
     }
     internal void Start(Task initialization)
     {
@@ -37,7 +38,7 @@ public sealed class ShipNavigationLoopService : IDisposable
                 if (cancellation.IsCancellationRequested) break;
                 await _helm.NavigateAllShips();
                 await NwTask.SwitchToMainThread();
-                if (!cancellation.IsCancellationRequested) _combat.RefreshAll();
+                if (!cancellation.IsCancellationRequested) { _combat.RefreshAll(); _trade.RefreshOpen(); }
             }
             catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { break; }
             catch (Exception ex) { Log.Error(ex, "Error in sailing tick."); }

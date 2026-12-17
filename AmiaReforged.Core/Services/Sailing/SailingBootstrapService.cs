@@ -236,6 +236,10 @@ goldenGull.Cargo.Add(
         {
             await Initialization;
             await NwTask.NextFrame();
+            if (!_disposed && player is { IsValid: true, LoginCreature.IsValid: true } &&
+                await _ledger.ReconcileAsync(new MaritimeWallet(player), _registry.GetShip) is { } settlement && player.IsValid)
+                player.SendServerMessage(settlement);
+            await NwTask.SwitchToMainThread();
             if (!_disposed && player.IsValid) await _helmService.RecoverPlayerContextAsync(player);
         }
         catch (Exception ex) { Log.Error(ex, "Sailing reconnect recovery failed."); }

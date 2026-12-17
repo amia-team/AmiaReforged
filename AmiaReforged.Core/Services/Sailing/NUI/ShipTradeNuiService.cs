@@ -17,6 +17,7 @@ public sealed class ShipTradeNuiService : IDisposable
         public ShipTradeViewState State { get; } = state;
         public NuiWindowToken Token { get; } = token;
         public bool Busy { get; set; }
+        public string Published { get; set; } = "";
     }
     private readonly Dictionary<string, View> _windows = new();
     private readonly MerchantTradeService _trade;
@@ -29,6 +30,7 @@ public sealed class ShipTradeNuiService : IDisposable
         _marketSellPrice = new("maritime_market_sell_price"), _buyQuantity = new("maritime_buy_quantity"),
         _sellName = new("maritime_sell_name"), _aboard = new("maritime_aboard"), _sellPrice = new("maritime_sell_price"),
         _receivingSpace = new("maritime_receiving_space"), _sellQuantity = new("maritime_sell_quantity"), _market = new("maritime_market");
+    private readonly NuiBind<string> _buyLabel = new("maritime_buy_label"), _sellLabel = new("maritime_sell_label");
     private readonly NuiBind<int> _buyCount = new("maritime_buy_count"), _sellCount = new("maritime_sell_count");
     private readonly NuiBind<bool> _buyEnabled = new("maritime_buy_enabled"), _sellEnabled = new("maritime_sell_enabled");
     private NwModule? _module;
@@ -71,7 +73,7 @@ public sealed class ShipTradeNuiService : IDisposable
             Cell(Text(_buyName, 48), 300), Cell(Text(_buyStock, 48), 120), Cell(Label(_buyPrice, 40), 120),
             Cell(Label(_marketSellPrice, 40), 120),
             Cell(new NuiTextEdit("Buy qty", _buyQuantity, 5, false) { Height = 36, Id = "maritime_buy_qty" }, 120),
-            Cell(new NuiButton("BUY") { Id = "maritime_buy", Height = 36, Enabled = _buyEnabled }, 140)
+            Cell(new NuiButton(_buyLabel) { Id = "maritime_buy", Height = 36, Enabled = _buyEnabled }, 140)
         ], _buyCount) { Width = 940, Height = 170, RowHeight = 60 });
         column.Children.Add(Label("GOODS ON BOARD / SELL"));
         column.Children.Add(Headers("Commodity", "Aboard", "Sell gp/unit", "Buyer room", "Quantity", "Sale"));
@@ -79,7 +81,7 @@ public sealed class ShipTradeNuiService : IDisposable
             Cell(Text(_sellName, 48), 300), Cell(Label(_aboard, 40), 120), Cell(Label(_sellPrice, 40), 120),
             Cell(Label(_receivingSpace, 40), 120),
             Cell(new NuiTextEdit("Sell qty", _sellQuantity, 5, false) { Height = 36, Id = "maritime_sell_qty" }, 120),
-            Cell(new NuiButton("SELL") { Id = "maritime_sell", Height = 36, Enabled = _sellEnabled }, 140)
+            Cell(new NuiButton(_sellLabel) { Id = "maritime_sell", Height = 36, Enabled = _sellEnabled }, 140)
         ], _sellCount) { Width = 940, Height = 170, RowHeight = 60 });
         column.Children.Add(Label(_cargo)); column.Children.Add(Text(_market, 44));
         column.Children.Add(Text(_feedback, 68));
@@ -105,7 +107,7 @@ public sealed class ShipTradeNuiService : IDisposable
         if (!player.TryCreateNuiWindow(window, out var token, "merchant_trade")) return;
         _windows[player.PlayerName] = new(state, token);
         player.OnNuiEvent -= HandleEvent; player.OnNuiEvent += HandleEvent;
-        token.SetBindValue(_feedback, $"Enter a quantity of 1-{_trade.MaximumQuantity} on the commodity's row. Prices show the first unit; port totals follow marginal stock prices at transaction time.");
+        token.SetBindValue(_feedback, $"Enter a quantity of 1-{_trade.MaximumQuantity} on the commodity's row. Prices update as you watch; each button shows the total for the quantity typed.");
         Refresh(player, captureQuantities: false);
     }
     private bool Valid(NwPlayer player, View window) => window.State.Merchant == null
@@ -130,9 +132,10 @@ public sealed class ShipTradeNuiService : IDisposable
         { window.Token.SetBindValue(_feedback, "The captured merchant or market is unavailable or out of range. Return to it, or close and explicitly select a new trading partner."); Refresh(player); return; }
         if (!window.State.TryResolve(buys, evt.ArrayIndex, _trade.MaximumQuantity, out string item, out int quantity))
         { window.Token.SetBindValue(_feedback, $"Invalid row or quantity. Enter a whole number from 1 to {_trade.MaximumQuantity} in this row."); return; }
-        window.Busy = true; Refresh(player);
+        window.Busy = true;
         try
         {
+            Refresh(player);
             var result = await _trade.PlayerTradeAsync(player, window.State.Source, window.State.Merchant, window.State.Port, item, quantity, buys);
             await NwTask.SwitchToMainThread();
             if (result.Success)
@@ -162,23 +165,60 @@ public sealed class ShipTradeNuiService : IDisposable
         if (!_windows.TryGetValue(player.PlayerName, out var window) || !player.IsValid) return;
         if (captureQuantities) CaptureQuantities(window);
         var state = window.State; var token = window.Token; var snapshot = _trade.State;
-        state.Refresh(snapshot); bool valid = Valid(player, window);
-        static string Price(int? price) => price is { } p ? p + " gp" : "Unavailable";
+        state.Refresh(snapshot);
         token.SetBindValue(_buyCount, 0); token.SetBindValue(_sellCount, 0);
         token.SetBindValues(_buyName, state.Buying.Select(r => r.Name));
+        token.SetBindValues(_buyQuantity, state.Quantities(true));
+        token.SetBindValues(_sellName, state.Selling.Select(r => r.Name));
+        token.SetBindValues(_sellQuantity, state.Quantities(false));
+        PublishLive(player, window, snapshot, force: true);
+        token.SetBindValue(_buyCount, state.Buying.Count); token.SetBindValue(_sellCount, state.Selling.Count);
+        NotifyViewChanged(player);
+    }
+    /// <summary>Called every sailing tick. Rows and typed quantities are only rebuilt when a commodity is added, so typing is not interrupted.</summary>
+    internal void RefreshOpen()
+    {
+        if (_disposed) return;
+        foreach (var window in _windows.Values.Where(w => !w.Busy).ToArray())
+        {
+            var player = window.Token.Player;
+            if (!player.IsValid) continue;
+            try
+            {
+                int buying = window.State.Buying.Count, selling = window.State.Selling.Count;
+                CaptureQuantities(window);
+                var snapshot = _trade.State; window.State.Refresh(snapshot);
+                if (window.State.Buying.Count != buying || window.State.Selling.Count != selling) Refresh(player, captureQuantities: false);
+                else PublishLive(player, window, snapshot, force: false);
+            }
+            catch (Exception ex) { NLog.LogManager.GetCurrentClassLogger().Error(ex, "Trade window update failed for {0}.", player.PlayerName); }
+        }
+    }
+    /// <summary>Publishes everything except row identities and typed quantities, and only when something visible changed.</summary>
+    private void PublishLive(NwPlayer player, View window, MaritimeEconomyState snapshot, bool force)
+    {
+        var state = window.State; var token = window.Token;
+        bool mayTrade = _trade.MayTradeCargo(state.Source, player), valid = mayTrade && Valid(player, window);
+        string Label(bool buys, int index) => (buys ? "BUY" : "SELL") + (state.Total(buys, index, _trade.MaximumQuantity) is { } total ? $" {total} gp" : "");
+        string[] buyLabels = state.Buying.Select((_, i) => Label(true, i)).ToArray(), sellLabels = state.Selling.Select((_, i) => Label(false, i)).ToArray();
+        string published = System.Text.Json.JsonSerializer.Serialize(new { state.Buying, state.Selling, buyLabels, sellLabels, mayTrade, valid, window.Busy,
+            state.Used, player.LoginCreature?.Gold, state.Merchant?.MerchantGold, Cargo = state.Merchant?.Cargo.Sum(c => (long)c.Quantity),
+            Treasury = snapshot.Markets.GetValueOrDefault(state.Port)?.Treasury });
+        if (!force && published == window.Published) return;
+        window.Published = published;
+        static string Price(int? price) => price is { } p ? p + " gp" : "Unavailable";
         token.SetBindValues(_buyStock, state.Buying.Select(r => state.Merchant == null ? r.Stock.ToString() : $"{r.Stock} aboard\n{r.MarketStock} port"));
         token.SetBindValues(_buyPrice, state.Buying.Select(r => Price(r.BuyPrice)));
         token.SetBindValues(_marketSellPrice, state.Buying.Select(r => Price(r.SellPrice)));
-        token.SetBindValues(_buyQuantity, state.Quantities(true));
         token.SetBindValues(_buyEnabled, state.Buying.Select(r => valid && !window.Busy && r.BuyPrice != null));
-        token.SetBindValues(_sellName, state.Selling.Select(r => r.Name)); token.SetBindValues(_aboard, state.Selling.Select(r => r.Aboard.ToString()));
+        token.SetBindValues(_buyLabel, buyLabels);
+        token.SetBindValues(_aboard, state.Selling.Select(r => r.Aboard.ToString()));
         token.SetBindValues(_sellPrice, state.Selling.Select(r => Price(r.SellPrice)));
         token.SetBindValues(_receivingSpace, state.Selling.Select(r => r.ReceivingSpace.ToString()));
-        token.SetBindValues(_sellQuantity, state.Quantities(false));
         token.SetBindValues(_sellEnabled, state.Selling.Select(r => valid && !window.Busy && r.SellPrice != null && r.Aboard > 0));
-        token.SetBindValue(_buyCount, state.Buying.Count); token.SetBindValue(_sellCount, state.Selling.Count);
+        token.SetBindValues(_sellLabel, sellLabels);
         token.SetBindValue(_cargo, $"Cargo used: {state.Used} / {state.Source.CargoCapacity} | Remaining: {state.Remaining} | Your gold: {player.LoginCreature?.Gold ?? 0} gp");
-        token.SetBindValue(_status, valid ? window.Busy ? "Transaction in progress..." : "Trade eligible / within range. This trading partner remains selected until you close the window." :
+        token.SetBindValue(_status, !mayTrade ? MerchantTradeService.CargoClaimMessage : valid ? window.Busy ? "Transaction in progress..." : "Trade eligible / within range. This trading partner remains selected until you close the window." :
             "Trade unavailable / out of range or stale ship. Refresh after returning; choose another partner explicitly after closing.");
         token.SetBindValue(_counterparty, state.Merchant is { } m
             ? $"Selected merchant: {m.ShipName} | Gold: {m.MerchantGold} gp\nMerchant cargo: {m.Cargo.Sum(c => (long)c.Quantity)} / {m.CargoCapacity}"
@@ -186,7 +226,6 @@ public sealed class ShipTradeNuiService : IDisposable
         token.SetBindValue(_market, snapshot.Markets.TryGetValue(state.Port, out var market)
             ? $"Market: {state.Port} | Treasury: {market.Treasury} gp | {state.Buying.Count} commodities\nGoods on board: {state.Selling.Count(r => r.Aboard > 0)} types."
             : "Market unavailable. No transactions are permitted.");
-        NotifyViewChanged(player);
     }
     private void NotifyViewChanged(NwPlayer player)
     {

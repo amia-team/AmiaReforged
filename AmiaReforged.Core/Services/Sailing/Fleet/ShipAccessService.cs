@@ -15,10 +15,10 @@ public sealed class ShipAccessService(MaritimeLedgerService ledger)
     public static bool MayRecoverRentalVisit(ShipState ship, string account, string? visitId) =>
         MayRecoverMembership(ship, account, true) && (!CutterRentalFleet.IsCutter(ship) || ship.Rental?.RentalId == visitId);
     public static bool MayCommand(ShipState ship, string account) => ship.ShipType != ShipType.Pirate && (Communal(ship) || Owns(ship, account));
-    public bool CanBoard(ShipState ship, NwPlayer player) => (Communal(ship) || ledger.Ready && !ledger.HasRecovery) && MayBoard(ship, MaritimeIdentity.Account(player));
-    public bool CanCommand(ShipState ship, NwPlayer player) => (Communal(ship) || ledger.Ready && !ledger.HasRecovery) && MayCommand(ship, MaritimeIdentity.Account(player));
+    public bool CanBoard(ShipState ship, NwPlayer player) => (Communal(ship) || ledger.Ready && !ledger.IsFrozen(ship)) && MayBoard(ship, MaritimeIdentity.Account(player));
+    public bool CanCommand(ShipState ship, NwPlayer player) => (Communal(ship) || ledger.Ready && !ledger.IsFrozen(ship)) && MayCommand(ship, MaritimeIdentity.Account(player));
     public bool CanRetrieve(ShipState ship, NwPlayer player, bool checkout) =>
-        CanCommand(ship, player) || checkout && ledger.Ready && !ledger.HasRecovery &&
+        CanCommand(ship, player) || checkout && ledger.Ready && !ledger.IsFrozen(ship) &&
         ship.Rental is { Status: ShipRentalStatus.CheckoutPending } rental && rental.RenterAccount == MaritimeIdentity.Account(player);
     public Task<MaritimeResult> AdmitGuestAsync(ShipState ship, NwPlayer captain, NwPlayer guest)
     {

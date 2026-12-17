@@ -8,7 +8,28 @@ public sealed class MerchantTradeService(MaritimeLedgerService ledger, MaritimeO
     ShipRegistryService registry, PhysicalShipService physical, ShipAccessService access, IslandService islands, ShipCrewService crew)
 {
     public int MaximumQuantity => options.MaximumQuantity;
-    public MaritimeEconomyState State => ledger.Snapshot();
+    /// <summary>A copy of the economy with stock and port gold brought up to date, so displayed prices match what a trade charges.</summary>
+    public MaritimeEconomyState State
+    {
+        get
+        {
+            var state = ledger.Snapshot();
+            foreach (var market in state.Markets.Values) MaritimeMarketEngine.Adjust(market, DateTime.UtcNow, options.MarketAdjustmentSeconds);
+            return state;
+        }
+    }
+    public const string CargoClaimMessage = "The cargo aboard belongs to another player. Only they can trade from this ship until it is sold or their claim runs out.";
+    /// <summary>Rentals trade for their renter only. Shared ships have no owner, so the buyer of the cargo aboard holds it until
+    /// it is sold or the claim runs out. Cargo from before claims existed is open to anyone.</summary>
+    public static bool MayTradeCargo(ShipState ship, string account, DateTime now, int claimHours) =>
+        ship.ShipType == ShipType.Player && ShipAccessService.MayCommand(ship, account) &&
+        (ship.CargoOwner == null || ship.CargoOwner == account || ship.Cargo.All(c => c.Quantity == 0) || now >= ship.CargoClaimedAt.AddHours(claimHours));
+    public bool MayTradeCargo(ShipState ship, NwPlayer player) => MayTradeCargo(ship, MaritimeIdentity.Account(player), DateTime.UtcNow, options.CargoClaimHours);
+    public static void ClaimCargo(VesselEconomics vessel, string account, DateTime now)
+    {
+        bool empty = vessel.Cargo.All(c => c.Quantity == 0);
+        vessel.CargoOwner = empty ? null : account; vessel.CargoClaimedAt = empty ? default : now;
+    }
     public IReadOnlyList<MerchantTradeOffer> GetPlayerOffers(string portId)
     {
         if (!State.Markets.TryGetValue(portId, out var market)) return [];
@@ -48,7 +69,8 @@ public sealed class MerchantTradeService(MaritimeLedgerService ledger, MaritimeO
         if (quantity < 1 || quantity > options.MaximumQuantity) return MaritimeResult.Fail($"Quantity must be 1–{options.MaximumQuantity}.");
         if (player.LoginCreature != player.ControlledCreature) return MaritimeResult.Fail("Trade with your own login character.");
         var wallet = new MaritimeWallet(player);
-        bool Valid() => merchant == null ? AtMarket(source, port, player) : WithMerchant(source, merchant, port, player);
+        bool Valid() => MayTradeCargo(source, player) && (merchant == null ? AtMarket(source, port, player) : WithMerchant(source, merchant, port, player));
+        if (!MayTradeCargo(source, player)) return MaritimeResult.Fail(CargoClaimMessage);
         if (!Valid()) return MaritimeResult.Fail("The selected market or merchant is no longer available at your location.");
         ShipState[] participants = merchant == null ? [source] : [source, merchant];
         var result = await ledger.ExecuteAsync(participants, state =>
@@ -56,9 +78,11 @@ public sealed class MerchantTradeService(MaritimeLedgerService ledger, MaritimeO
             if (!state.Markets.TryGetValue(port, out var market)) throw new InvalidOperationException("No configured market.");
             MaritimeMarketEngine.Adjust(market, DateTime.UtcNow, options.MarketAdjustmentSeconds);
             var cargo = state.Vessels[source.ShipId];
-            if (merchant == null) return MaritimeMarketEngine.PortTrade(state, cargo, source.CargoCapacity, port, item, quantity, buys, wallet.Gold, DateTime.UtcNow);
-            return MerchantExchange(state, cargo, state.Vessels[merchant.ShipId], source.CargoCapacity, merchant.CargoCapacity,
+            int delta = merchant == null ? MaritimeMarketEngine.PortTrade(state, cargo, source.CargoCapacity, port, item, quantity, buys, wallet.Gold, DateTime.UtcNow) :
+                MerchantExchange(state, cargo, state.Vessels[merchant.ShipId], source.CargoCapacity, merchant.CargoCapacity,
                 options.MerchantGoldLimit, port, item, quantity, buys, wallet.Gold, DateTime.UtcNow);
+            ClaimCargo(cargo, wallet.Account, DateTime.UtcNow);
+            return delta;
         }, Valid, wallet, merchant == null ? "port-trade" : "merchant-trade");
         return result.Success ? MaritimeResult.Ok($"{(buys ? "Bought" : "Sold")} {quantity} {item}. Cargo and payment saved. {result.Message}") : result;
     }
@@ -122,6 +146,7 @@ public sealed class MerchantTradeService(MaritimeLedgerService ledger, MaritimeO
                     catch (InvalidOperationException) { quantity--; }
                 }
             }
+        MaritimeMarketEngine.BankSurplus(market, vessel, options.MerchantWorkingGold);
         vessel.ArrivalSequence = arrival; vessel.ArrivalPort = port; vessel.Departure = ship.PortDepartureTime;
         return true;
     }

@@ -55,6 +55,9 @@ public class ShipState
     public string SpritePrefix { get; set; } = "sloop";
     public List<MerchantCargo> Cargo { get; set; } =
         new();
+    /// <summary>Hashed account of the player whose cargo is aboard. Saved in the maritime economy ledger.</summary>
+    public string? CargoOwner { get; set; }
+    public DateTime CargoClaimedAt { get; set; }
     /// <summary>
     /// Gold currently available to the merchant for purchases.
     /// </summary>

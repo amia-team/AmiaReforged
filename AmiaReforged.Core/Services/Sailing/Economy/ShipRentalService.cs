@@ -9,7 +9,7 @@ public sealed class ShipRentalService(ShipRegistryService registry, ShipPortServ
     MaritimeLedgerService ledger, MaritimeOptions options, IslandService islands, ShipStatePersistenceService persistence)
 {
     private readonly HashSet<string> _checkouts = new(StringComparer.Ordinal);
-    public bool Enabled => options.RentalsEnabled && ledger.Ready && !ledger.HasRecovery;
+    public bool Enabled => options.RentalsEnabled && ledger.Ready;
     public IReadOnlyList<RentalVesselOption> Definitions => options.RentalVessels;
     public IReadOnlyList<ShipRentalRecord> ForAccount(string account) => ledger.Snapshot().Rentals
         .Where(r => r.RenterAccount == account && MaritimeMarketEngine.IsOpen(r.Status)).ToArray();
@@ -118,7 +118,7 @@ public sealed class ShipRentalService(ShipRegistryService registry, ShipPortServ
                     var undo = await CancelAsync(ship, record, wallet, charged);
                     if (!undo.Success)
                     {
-                        if (charged && ledger.Ready && !ledger.HasRecovery)
+                        if (charged && ledger.Ready && !ledger.IsFrozen(ship))
                             await ledger.ExecuteAsync([ship], state => ShipRentalRules.RequireRecovery(state, record.RentalId,
                                 checked(record.Fee + record.Deposit), "Checkout rollback could not refund the original payer."),
                                 () => registry.IsCurrent(ship) && ship.IsStored, kind: "rental-recovery", waitForGate: true);

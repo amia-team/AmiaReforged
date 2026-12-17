@@ -34,7 +34,10 @@ public sealed class MaritimeOptions
     public float PartyBoardingRadius { get; set; } = 12;
     public int PartyConfirmationSeconds { get; set; } = 60;
     public int MerchantGoldLimit { get; set; } = 100000;
-    public int MerchantPurchaseQuantity { get; set; } = 50;
+    public int MerchantPurchaseQuantity { get; set; } = 10;
+    // How long unsold cargo on a shared ship stays reserved for the player who bought it.
+    public int CargoClaimHours { get; set; } = 24;
+    public int MerchantWorkingGold { get; set; } = 25000;
     public List<MaritimeMarket> Markets { get; set; } = Defaults();
 
     public MaritimeOptions()
@@ -63,7 +66,7 @@ public sealed class MaritimeOptions
         if (HostileBoarding == null) throw new ArgumentException("Missing hostile boarding configuration.");
         HostileBoarding.Validate();
         if (!float.IsFinite(PartyBoardingRadius) || PartyBoardingRadius is < 1 or > 50 || PartyConfirmationSeconds is < 15 or > 180 ||
-            MarketAdjustmentSeconds < 60 || MaximumQuantity is < 1 or > 10000 || MerchantGoldLimit < 1 ||
+            MarketAdjustmentSeconds < 60 || MaximumQuantity is < 1 or > 10000 || MerchantGoldLimit < 1 || MerchantWorkingGold < 0 || CargoClaimHours is < 0 or > 8760 ||
             MerchantPurchaseQuantity is < 1 or > 1000 || RentalVessels == null || Markets == null ||
             RentalVessels.Any(v => v == null) || RentalVessels.GroupBy(v => v.ShipId, StringComparer.OrdinalIgnoreCase).Any(g => g.Count() != 1) ||
             RentalVessels.GroupBy(v => v.ShipName, StringComparer.OrdinalIgnoreCase).Any(g => g.Count() != 1)) throw new ArgumentException("Invalid maritime configuration.");
@@ -78,11 +81,15 @@ public sealed class MaritimeOptions
     }
     private static List<MaritimeMarket> Defaults()
     {
-        static MarketCommodity Good(string id, int price, int floor, int ceiling, int stock, int supply) => new()
-        { Id = id, BasePrice = price, Floor = floor, Ceiling = ceiling, Stock = stock, TargetStock = stock, PeriodSupply = supply };
-        return [new() { PortId = "southport", IslandId = "southport", Goods = new()
-            { ["grain"] = Good("grain", 7, 4, 16, 200, 20), ["timber"] = Good("timber", 19, 10, 28, 40, -10) } },
-            new() { PortId = "driftwood", IslandId = "driftwood_isle", Goods = new()
-            { ["grain"] = Good("grain", 16, 9, 24, 40, -10), ["timber"] = Good("timber", 9, 4, 18, 200, 20) } }];
+        // Tuned for about 400,000 gp an hour for one ship with a 50-unit hold sailing both cargoes at one
+        // minute per leg. Income per ship falls gradually as more ships share the route. See SAILING_RULES.md.
+        static MarketCommodity Good(string id, int price, int floor, int ceiling) => new()
+        { Id = id, BasePrice = price, Floor = floor, Ceiling = ceiling, Spread = 10, Stock = 1500, TargetStock = 1500, MaximumStock = 3000,
+            UnitsPerPriceStep = 30, PeriodSupply = 20, RecoveryPercent = 50 };
+        static MaritimeMarket Port(string id, string island, MarketCommodity grain, MarketCommodity timber) => new()
+        { PortId = id, IslandId = island, Treasury = 2000000, TargetTreasury = 2000000, MaximumTreasury = 10000000, TreasuryPerPeriod = 60000,
+            Goods = new() { ["grain"] = grain, ["timber"] = timber } };
+        return [Port("southport", "southport", Good("grain", 90, 30, 250), Good("timber", 260, 100, 400)),
+            Port("driftwood", "driftwood_isle", Good("grain", 250, 100, 400), Good("timber", 100, 30, 250))];
     }
 }

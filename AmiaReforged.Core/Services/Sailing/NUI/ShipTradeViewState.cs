@@ -17,13 +17,14 @@ public sealed class ShipTradeViewState(ShipState source, ShipState? merchant, st
     private readonly Dictionary<string, string> _buyQuantities = new(StringComparer.Ordinal), _sellQuantities = new(StringComparer.Ordinal);
     public IReadOnlyList<ShipTradeRow> Buying { get; private set; } = [];
     public IReadOnlyList<ShipTradeRow> Selling { get; private set; } = [];
+    private MaritimeMarket? _market;
     public long Used => Source.Cargo.Sum(c => (long)c.Quantity);
     public long Remaining => Math.Max(0, Source.CargoCapacity - Used);
     public bool IsCurrent(ShipRegistryService registry) => !Closed && registry.IsCurrent(Source) && (Merchant == null || registry.IsCurrent(Merchant));
     public void Refresh(MaritimeEconomyState state)
     {
         if (Closed) return;
-        state.Markets.TryGetValue(Port, out var market);
+        state.Markets.TryGetValue(Port, out var market); _market = market;
         foreach (string item in (market?.Goods.Keys.AsEnumerable() ?? []).OrderBy(s => s, StringComparer.Ordinal))
             if (!_buy.Contains(item)) { _buy.Add(item); _buyQuantities[item] = "1"; }
         foreach (string item in Source.Cargo.Where(c => c.Quantity > 0).Select(c => c.ItemId).Distinct().OrderBy(s => s, StringComparer.Ordinal))
@@ -55,6 +56,16 @@ public sealed class ShipTradeViewState(ShipState source, ShipState? merchant, st
         if (Closed || index < 0 || index >= items.Count) return false;
         item = items[index]; string value = (buys ? _buyQuantities : _sellQuantities)[item];
         return int.TryParse(value.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out quantity) && quantity >= 1 && quantity <= maximum;
+    }
+    /// <summary>The full price of the quantity typed in a row, or null when that quantity cannot be traded.</summary>
+    public long? Total(bool buys, int index, int maximum)
+    {
+        if (!TryResolve(buys, index, maximum, out string item, out int quantity) || _market?.Goods.GetValueOrDefault(item) is not { } good) return null;
+        var row = (buys ? Buying : Selling)[index];
+        if (quantity > (buys ? Math.Min(row.Stock, Remaining) : Math.Min(row.Aboard, row.ReceivingSpace))) return null;
+        // Golden Gull and other merchants trade a whole quantity at the current unit price.
+        return Merchant == null ? MaritimeMarketEngine.PortTotal(good, quantity, buys) :
+            (long)quantity * (buys ? MaritimeMarketEngine.Prices(good).Buy : MaritimeMarketEngine.Prices(good).Sell);
     }
     public void Close() => Closed = true;
 }

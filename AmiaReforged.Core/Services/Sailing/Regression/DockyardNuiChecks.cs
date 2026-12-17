@@ -707,7 +707,7 @@ static class PartyAndTradeChecks
     }
     static void VerifyTradeRows(Action<bool, string> check)
     {
-        var options = new MaritimeOptions();
+        var options = MaritimeChecks.SmallMarkets();
         var economy = new MaritimeEconomyState { Markets = options.Markets.ToDictionary(m => m.PortId, MaritimeMarketEngine.Copy) };
         var source = new ShipState { ShipId = "Trader", ShipName = "Trader", DeckAreaResRef = "deck", AreaResRef = "ocean_01", CargoCapacity = 50 };
         var merchant = new ShipState { ShipId = "Merchant", ShipName = "Merchant", DeckAreaResRef = "merchant_deck", AreaResRef = "ocean_01",
@@ -733,6 +733,16 @@ static class PartyAndTradeChecks
         MaritimeMarketEngine.Apply(source, vessel); view.Refresh(economy);
         check(view.Used == 13 && view.Remaining == 37 && view.Selling.Single().Aboard == 13 && view.Buying[0].Stock == stock - 13 && gold > 4840,
             "Selling seven units refreshes cargo space, payment and market stock without closing the view.");
+        view.CaptureQuantities(true, ["37", "5"]); view.CaptureQuantities(false, ["13"]);
+        foreach (bool buys in new[] { true, false })
+        {
+            var trial = MaritimeMarketEngine.Copy(economy); int shown = (int)view.Total(buys, 0, 1000)!.Value;
+            int charged = MaritimeMarketEngine.PortTrade(trial, trial.Vessels[source.ShipId], 50, "southport", "grain", buys ? 37 : 13, buys, 100000, DateTime.UtcNow);
+            check(shown == Math.Abs(charged), "The total on each trade button is exactly what the transaction charges or pays.");
+        }
+        view.CaptureQuantities(true, ["38", "abc"]); view.CaptureQuantities(false, ["14"]);
+        check(view.Total(true, 0, 1000) == null && view.Total(true, 1, 1000) == null && view.Total(false, 0, 1000) == null && view.Total(false, 5, 1000) == null,
+            "Quantities that do not fit the hold, exceed the cargo aboard or are not numbers show no total.");
         source.Cargo.Clear(); source.Cargo.Add(new() { ItemId = "timber", Quantity = 2 }); view.Refresh(economy);
         check(view.Selling.Select(r => r.Item).SequenceEqual(["grain", "timber"]) && view.Selling[0].Aboard == 0 && view.Selling[1].Aboard == 2 &&
             view.TryResolve(false, 0, 1000, out item, out _) && item == "grain", "Sold-out rows retain their identity; a newly loaded commodity cannot reuse a delayed sale's row.");
@@ -742,6 +752,10 @@ static class PartyAndTradeChecks
         var captured = new ShipTradeViewState(source, merchant, "southport"); captured.Refresh(economy);
         check(captured.Buying[0].Stock == 10 && captured.Buying[0].MarketStock == stock - 13 && captured.Merchant == merchant && captured.Port == "southport",
             "Merchant stock is distinguished from port stock while merchant and market identities remain captured.");
+        captured.CaptureQuantities(true, ["4"]);
+        var exchange = MaritimeMarketEngine.Copy(economy); exchange.Vessels[source.ShipId].Cargo.Clear();
+        check(captured.Total(true, 0, 1000) == -MerchantTradeService.MerchantExchange(exchange, exchange.Vessels[source.ShipId], MaritimeMarketEngine.Capture(merchant),
+            50, 100, 100000, "southport", "grain", 4, true, 100000, DateTime.UtcNow), "Merchant totals also match the merchant transaction.");
         merchant.X = 1000;
         check(!ShipTradeNuiService.IsEligible(new(source, merchant, "southport")) && captured.Merchant == merchant,
             "An out-of-range captured merchant is rejected without falling back to a nearby merchant.");

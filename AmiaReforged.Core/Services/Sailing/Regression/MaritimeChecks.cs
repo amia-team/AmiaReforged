@@ -14,17 +14,19 @@ static class MaritimeChecks
         public bool IsValid { get; set; } = true;
         public int Calls;
         public bool ThrowAfterPayment;
+        public string? Receipt { get; set; }
         public void ChangeGold(int delta, string? receipt = null)
         {
             if (!IsValid || Gold + delta < 0 || Gold + delta > uint.MaxValue) throw new InvalidOperationException("Invalid wallet.");
             Calls++; Gold += delta;
             if (ThrowAfterPayment) throw new InvalidOperationException("Ambiguous native result.");
+            Receipt = receipt;
         }
     }
     sealed class Fixture : IDisposable
     {
         public readonly string Directory;
-        public readonly MaritimeOptions Options = new();
+        public readonly MaritimeOptions Options = SmallMarkets();
         public readonly ShipRegistryService Registry = new();
         public readonly SailingFileStore Files;
         public readonly MaritimeLedgerService Ledger;
@@ -74,7 +76,11 @@ static class MaritimeChecks
         DateTime now = DateTime.UtcNow;
         var adjusted = MaritimeMarketEngine.Copy(state.Markets["southport"]);
         adjusted.AdjustedAt = now.AddDays(-10); MaritimeMarketEngine.Adjust(adjusted, now, 300);
-        check(adjusted.Goods["grain"].Stock == 400 && adjusted.Goods["timber"].Stock == 0, "Periodic stock adjustment bounds long offline intervals and prevents negative stock.");
+        check(adjusted.Goods["grain"].Stock == 200 && adjusted.Goods["timber"].Stock == 40, "Stock at its target stays there over long offline intervals.");
+        adjusted.Goods["grain"].Stock = 400; adjusted.Goods["timber"].Stock = 0; adjusted.AdjustedAt = now.AddSeconds(-300); MaritimeMarketEngine.Adjust(adjusted, now, 300);
+        check(adjusted.Goods["grain"].Stock == 300 && adjusted.Goods["timber"].Stock == 20, "Each period recovers half the gap, from a glut or a shortage.");
+        adjusted.AdjustedAt = now.AddSeconds(-3600); MaritimeMarketEngine.Adjust(adjusted, now, 300);
+        check(adjusted.Goods["grain"].Stock == 200 && adjusted.Goods["timber"].Stock == 40, "Recovery reaches the target exactly, also with an older negative supply setting.");
         var same = MaritimeMarketEngine.Copy(state); var vessel = same.Vessels[f.Ship.ShipId];
         long gold = 10000;
         int outflow = MaritimeMarketEngine.PortTrade(same, vessel, 50, "southport", "grain", 50, true, gold, now); gold += outflow;
@@ -183,7 +189,8 @@ static class MaritimeChecks
         check((await cleanup).Success && concurrent.Ship.Rental == null, "Queued cleanup cancels only its own uncharged agreement after the writer releases.");
         using var ambiguous = new Fixture(); await ambiguous.Initialize(); Wallet uncertain = new() { ThrowAfterPayment = true }; var agreement = Agreement(ambiguous, uncertain);
         await Reserve(ambiguous, agreement); var unknown = await Activate(ambiguous, agreement, uncertain);
-        check(!unknown.Success && !ambiguous.Ledger.Ready && ambiguous.Ledger.HasRecovery, "Ambiguous native payment freezes a durable intent rather than guessing/refunding unrelated money.");
+        check(!unknown.Success && ambiguous.Ledger.Ready && ambiguous.Ledger.IsFrozen(ambiguous.Ship) && ambiguous.Ledger.Snapshot().PendingMoney.Count == 1,
+            "Ambiguous native payment keeps a durable intent for its own character and vessel without stopping the economy.");
         var afterCrash = new MaritimeLedgerService(new ShipPersistenceOptions { DataDirectory = ambiguous.Directory }, ambiguous.Files, ambiguous.Factory, ambiguous.Options);
         await afterCrash.InitializeAsync(ambiguous.Registry);
         check(afterCrash.HasRecovery && !(await afterCrash.ExecuteAsync([ambiguous.Ship], _ => -300, () => true, uncertain)).Success && uncertain.Calls == 1,
@@ -305,9 +312,14 @@ static class MaritimeChecks
         wealthy.Cargo.Add(new() { ItemId = "timber", Quantity = 50 });
         var wealthState = f.Ledger.Snapshot(); wealthState.Vessels[wealthy.ShipId] = MaritimeMarketEngine.Capture(wealthy);
         MerchantTradeService.NpcArrival(wealthState, wealthy, "southport", "driftwood", 1, now, f.Options);
-        check(wealthState.Vessels[wealthy.ShipId].MerchantGold == int.MaxValue - 409 &&
+        check(wealthState.Vessels[wealthy.ShipId].MerchantGold + (long)wealthState.Markets["southport"].Treasury == int.MaxValue - 9L + f.Ledger.Snapshot().Markets["southport"].Treasury &&
+            wealthState.Markets["southport"].Treasury == 100000 &&
             MaritimeMarketEngine.Cargo(wealthState.Vessels[wealthy.ShipId], "timber") == 50,
-            "Legacy large merchant balances neither overflow nor lose unsold cargo while respecting the configured credit limit.");
+            "Legacy large merchant balances neither overflow nor lose unsold cargo while respecting the configured credit limit; banking conserves gold and stops at twice the target.");
+        await RecoveryChecks(check);
+        await MarketSettingsChecks(check);
+        DefaultMarketChecks(check);
+        await CargoClaimChecks(check);
 
         await CrewChecks(check);
         using var dbFixture = new Fixture(backend: SailingPersistenceBackend.PostgreSql); await dbFixture.Initialize();
@@ -334,6 +346,156 @@ static class MaritimeChecks
         check(CutterRentalFleet.IsCutter(cutter) && ShipPortService.AcceptsStorage(cutter, ports["southport"]) &&
             !ShipPortService.AcceptsStorage(cutter, ports["driftwood_isle"]),
             "Rental cutters dock only where their agreement is listed, so they cannot be stranded at Driftwood.");
+    }
+    /// <summary>Fixed small numbers for exact transaction checks, independent of balance changes to the live defaults.</summary>
+    internal static MaritimeOptions SmallMarkets()
+    {
+        static MarketCommodity Good(string id, int price, int floor, int ceiling, int stock, int supply) => new()
+        { Id = id, BasePrice = price, Floor = floor, Ceiling = ceiling, Stock = stock, TargetStock = stock, PeriodSupply = supply };
+        return new() { MerchantPurchaseQuantity = 50, MerchantWorkingGold = 5000, Markets = [
+            new() { PortId = "southport", IslandId = "southport", Goods = new() { ["grain"] = Good("grain", 7, 4, 16, 200, 20), ["timber"] = Good("timber", 19, 10, 28, 40, -10) } },
+            new() { PortId = "driftwood", IslandId = "driftwood_isle", Goods = new() { ["grain"] = Good("grain", 16, 9, 24, 40, -10), ["timber"] = Good("timber", 9, 4, 18, 200, 20) } }] };
+    }
+    static async Task CargoClaimChecks(Action<bool, string> check)
+    {
+        DateTime now = DateTime.UtcNow;
+        bool May(ShipState ship, string account, double hours = 0) => MerchantTradeService.MayTradeCargo(ship, account, now.AddHours(hours), 24);
+        using var f = new Fixture(); await f.Initialize();
+        var shared = new ShipState { ShipId = "shared", ShipName = "shared", DeckAreaResRef = "shared_deck", AreaResRef = "ocean_01", CargoCapacity = 50 };
+        f.Registry.Register(shared); Wallet wallet = new();
+        async Task Trade(int quantity, bool buys) => check((await f.Ledger.ExecuteAsync([shared], s =>
+        {
+            int delta = MaritimeMarketEngine.PortTrade(s, s.Vessels["shared"], 50, "southport", "grain", quantity, buys, wallet.Gold, now);
+            MerchantTradeService.ClaimCargo(s.Vessels["shared"], wallet.Account, now); return delta;
+        }, () => true, wallet)).Success, "Shared ship trade completes.");
+        check(May(shared, "A") && May(shared, "B"), "Anyone can start trading with an empty shared ship.");
+        await Trade(20, true);
+        check(May(shared, wallet.Account) && !May(shared, "thief") && !May(shared, "thief", 23.9) && May(shared, "thief", 24), "Only the buyer can trade the cargo until the claim runs out.");
+        var restarted = new ShipState { ShipId = "shared", ShipName = "shared", DeckAreaResRef = "shared_deck", AreaResRef = "ocean_01", CargoCapacity = 50 };
+        var registry = new ShipRegistryService(); registry.Register(restarted);
+        var reboot = new MaritimeLedgerService(new ShipPersistenceOptions { DataDirectory = f.Directory }, f.Files, f.Factory, f.Options); await reboot.InitializeAsync(registry);
+        check(restarted.Cargo.Single().Quantity == 20 && !May(restarted, "thief") && May(restarted, wallet.Account), "The claim survives a restart with its cargo.");
+        await Trade(5, false); check(!May(shared, "thief"), "Selling part of the cargo keeps the claim.");
+        await Trade(15, false); check(shared.CargoOwner == null && May(shared, "B"), "An empty hold is free for the next player.");
+        shared.Cargo.Add(new() { ItemId = "grain", Quantity = 1 }); check(May(shared, "B"), "Cargo saved before claims existed is not locked.");
+        shared.ShipType = ShipType.Merchant; check(!May(shared, "B"), "A player cannot sell an NPC merchant's cargo as their own.");
+        var lease = Agreement(f, wallet); await Reserve(f, lease); await Activate(f, lease, wallet);
+        check(May(f.Ship, wallet.Account) && !May(f.Ship, "guest") && !May(f.Ship, "guest", 1000), "Rental cargo is always for the renter only.");
+    }
+    static void DefaultMarketChecks(Action<bool, string> check)
+    {
+        var options = new MaritimeOptions();
+        foreach (var g in options.Markets.SelectMany(m => m.Goods.Values))
+            check(g.Spread > 60 / (2 * g.UnitsPerPriceStep), "The spread exceeds the price a full hold can move, so ports and Golden Gull cannot be played against each other.");
+        // Ships shuttle both cargoes, one minute per leg, sharing the route with Golden Gull for six hours.
+        double Income(int ships, out int lowest)
+        {
+            var state = new MaritimeEconomyState { Markets = options.Markets.ToDictionary(m => m.PortId, MaritimeMarketEngine.Copy) };
+            var gull = new ShipState { ShipId = "gull", ShipName = "gull", DeckAreaResRef = "deck", AreaResRef = "ocean_01", ShipType = ShipType.Merchant, CargoCapacity = 120 };
+            state.Vessels["gull"] = new() { ShipId = "gull", MerchantGold = 1000 };
+            for (int i = 0; i < ships; i++) state.Vessels["p" + i] = new() { ShipId = "p" + i };
+            DateTime start = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc); long gold = 0; lowest = int.MaxValue;
+            for (int leg = 0; leg < 360; leg++)
+            {
+                var now = start.AddMinutes(leg); string Port(int n) => n % 2 == 0 ? "southport" : "driftwood";
+                MerchantTradeService.NpcArrival(state, gull, Port(leg), Port(leg + 1), leg + 1, now, options);
+                for (int i = 0; i < ships; i++)
+                {
+                    string port = Port(leg + i), sells = port == "southport" ? "timber" : "grain", buys = port == "southport" ? "grain" : "timber";
+                    var ship = state.Vessels["p" + i]; MaritimeMarketEngine.Adjust(state.Markets[port], now, options.MarketAdjustmentSeconds);
+                    int aboard = MaritimeMarketEngine.Cargo(ship, sells);
+                    if (aboard > 0) gold += MaritimeMarketEngine.PortTrade(state, ship, 50, port, sells, aboard, false, 1000000, now);
+                    gold += MaritimeMarketEngine.PortTrade(state, ship, 50, port, buys, 50, true, 1000000, now);
+                }
+                lowest = Math.Min(lowest, state.Markets.Values.Min(m => m.Treasury));
+            }
+            return gold / 6.0 / ships;
+        }
+        double one = Income(1, out int oneLowest), three = Income(3, out int threeLowest), five = Income(5, out int fiveLowest);
+        Console.WriteLine($"Trade income per ship-hour: 1 ship {one:0}, 3 ships {three:0}, 5 ships {five:0}.");
+        check(one is > 370000 and < 430000, "One ship trading steadily earns about 400,000 gp an hour.");
+        check(three < one && five < three && five > 200000, "Sharing the route lowers income per ship gradually, without a collapse.");
+        check(Math.Min(oneLowest, Math.Min(threeLowest, fiveLowest)) > 1000000, "Port gold keeps up with five trading ships.");
+    }
+    static async Task MarketSettingsChecks(Action<bool, string> check)
+    {
+        using var f = new Fixture(); await f.Initialize(); f.Ship.RentalPoolId = null; Wallet buyer = new();
+        await f.Ledger.ExecuteAsync([f.Ship], s => MaritimeMarketEngine.PortTrade(s, s.Vessels[f.Ship.ShipId], 50, "southport", "grain", 20, true, 5000, DateTime.UtcNow), () => true, buyer);
+        var live = f.Ledger.Snapshot().Markets["southport"];
+        async Task<MaritimeLedgerService> Restart(MaritimeOptions options)
+        {
+            var ledger = new MaritimeLedgerService(new ShipPersistenceOptions { DataDirectory = f.Directory }, f.Files, f.Factory, options);
+            await ledger.InitializeAsync(f.Registry, new IslandService()); return ledger;
+        }
+        string Json(MaritimeLedgerService ledger) => JsonSerializer.Serialize(ledger.Snapshot().Markets);
+        check(Json(await Restart(SmallMarkets())) == Json(f.Ledger), "Unchanged settings leave a saved economy exactly as it was.");
+
+        var tuned = SmallMarkets(); var port = tuned.Markets.Single(m => m.PortId == "southport");
+        port.TargetTreasury = 80000; port.TreasuryPerPeriod = 250; port.Treasury = 1;
+        port.Goods["grain"].BasePrice = 9; port.Goods["grain"].PeriodSupply = 5; port.Goods["grain"].Stock = 1;
+        port.Goods["timber"].MaximumStock = 30; port.Goods["timber"].TargetStock = 20;
+        port.Goods["iron"] = new() { Id = "iron", BasePrice = 30, Floor = 20, Ceiling = 50, Stock = 60, TargetStock = 60 };
+        tuned.Markets.Add(new() { PortId = "newport", IslandId = "southport", Goods = new() { ["iron"] = MaritimeMarketEngine.Copy(port.Goods["iron"]) } });
+        var restarted = await Restart(tuned); var now = restarted.Snapshot().Markets["southport"];
+        check(restarted.Ready && now.TargetTreasury == 80000 && now.TreasuryPerPeriod == 250 && now.Goods["grain"].BasePrice == 9 && now.Goods["grain"].PeriodSupply == 5,
+            "Changed prices, supply and port gold settings apply to an already saved economy.");
+        check(now.Treasury == live.Treasury && now.Goods["grain"].Stock == live.Goods["grain"].Stock && now.AdjustedAt == live.AdjustedAt && f.Ship.Cargo.Single().Quantity == 20,
+            "Live treasury, stock, timing and ship cargo are not reset by configured starting values.");
+        check(now.Goods["timber"].Stock == 30 && now.Goods["iron"].Stock == 60 && restarted.Snapshot().Markets.ContainsKey("newport"),
+            "Stock respects a lowered limit, and new goods and ports appear with their starting values.");
+        await restarted.ExecuteAsync([f.Ship], _ => 0, () => true);
+        var original = await Restart(SmallMarkets());
+        check(original.Ready && original.Snapshot().Markets["southport"].Goods["iron"].Stock == 60 && original.Snapshot().Markets.ContainsKey("newport") &&
+            original.Snapshot().Markets["southport"].Goods["grain"].BasePrice == 7, "Goods and ports missing from the configuration are kept, so their cargo stays sellable.");
+    }
+    static async Task RecoveryChecks(Action<bool, string> check)
+    {
+        DateTime now = DateTime.UtcNow;
+        MaritimeMarket Port(int treasury) { var m = MaritimeMarketEngine.Copy(SmallMarkets().Markets[0]); m.Treasury = treasury; m.AdjustedAt = now.AddSeconds(-600); return m; }
+        foreach (var (start, expected) in new[] { (0, 200), (49900, 50000), (50000, 50000), (50100, 50000), (80000, 79800) })
+        { var m = Port(start); MaritimeMarketEngine.Adjust(m, now, 300); check(m.Treasury == expected, $"Treasury {start} moves toward its target without overshooting."); }
+        var old = System.Text.Json.Nodes.JsonNode.Parse(JsonSerializer.Serialize(Port(14)))!.AsObject(); old.Remove("TargetTreasury"); old.Remove("TreasuryPerPeriod");
+        var legacy = old.Deserialize<MaritimeMarket>()!; MaritimeMarketEngine.Adjust(legacy, now, 300);
+        check(legacy.Treasury == 214, "An already drained economy saved before this change also recovers.");
+
+        // Crash after the journal write: 'applied' says whether the character was saved with the payment.
+        foreach (bool applied in new[] { true, false })
+        foreach (bool receiptSaved in new[] { true, false })
+        {
+            using var f = new Fixture(); await f.Initialize(); f.Ship.RentalPoolId = null;
+            Wallet payer = new(); int writes = 0;
+            f.Ledger.SaveOverride = async s => { if (++writes > 1) throw new IOException("Server died."); await f.Files.SaveEconomy(s); };
+            int Buy(MaritimeEconomyState s) => MaritimeMarketEngine.PortTrade(s, s.Vessels[f.Ship.ShipId], 50, "southport", "grain", 20, true, 5000, now);
+            await f.Ledger.ExecuteAsync([f.Ship], Buy, () => true, payer);
+            var reboot = new MaritimeLedgerService(new ShipPersistenceOptions { DataDirectory = f.Directory }, f.Files, f.Factory, f.Options);
+            await reboot.InitializeAsync(f.Registry);
+            var intent = reboot.Snapshot().PendingMoney.Single();
+            Wallet back = new() { Gold = applied ? intent.AfterGold : 5000, Receipt = applied && receiptSaved ? intent.Id + ":APPLIED" : null };
+            check(!(await reboot.ExecuteAsync([f.Ship], Buy, () => true, back)).Success && back.Calls == 0, "The affected character cannot trade until the payment is settled.");
+            Wallet other = new() { Account = "B", Character = "character-B" };
+            check((await reboot.ExecuteAsync([f.Ship], Buy, () => true, other)).Success && other.Gold == 4840, "One interrupted payment no longer stops anyone else trading.");
+            check(await reboot.ReconcileAsync(other, f.Registry.GetShip) == null && reboot.HasRecovery, "Another character cannot settle the payment.");
+            check(await reboot.ReconcileAsync(back, f.Registry.GetShip) != null && back.Gold == 5000 && !reboot.HasRecovery,
+                "Login restores exactly the interrupted amount, with or without a saved receipt.");
+            int calls = back.Calls;
+            check(await reboot.ReconcileAsync(back, f.Registry.GetShip) == null && back.Calls == calls && f.Ship.Cargo.Single().Quantity == 20, "Settlement happens once and leaves cargo alone.");
+        }
+        // Payer disconnects while the final save fails; later the settlement's own save fails too.
+        using var drop = new Fixture(); await drop.Initialize(); drop.Ship.RentalPoolId = null; Wallet gone = new(); int saves = 0;
+        drop.Ledger.SaveOverride = async s => { if (++saves == 2) { gone.IsValid = false; throw new IOException("Save failed."); } await drop.Files.SaveEconomy(s); };
+        await drop.Ledger.ExecuteAsync([drop.Ship], s => MaritimeMarketEngine.PortTrade(s, s.Vessels[drop.Ship.ShipId], 50, "southport", "grain", 20, true, 5000, now), () => true, gone);
+        check(drop.Ledger.Ready && drop.Ledger.HasRecovery && gone.Gold == 4840, "A disconnect during rollback no longer shuts the economy down.");
+        gone.IsValid = true; drop.Ledger.SaveOverride = _ => throw new IOException("Settlement save failed.");
+        await drop.Ledger.ReconcileAsync(gone, drop.Registry.GetShip);
+        check(gone.Gold == 5000 && drop.Ledger.HasRecovery, "A failed settlement save keeps the journal entry.");
+        drop.Ledger.SaveOverride = null; await drop.Ledger.ReconcileAsync(gone, drop.Registry.GetShip);
+        check(gone.Gold == 5000 && !drop.Ledger.HasRecovery, "Retrying a settlement never refunds twice.");
+        // Interrupted rental checkout: refund and free the vessel.
+        using var rent = new Fixture(); await rent.Initialize(); Wallet renter = new() { ThrowAfterPayment = true }; var lease = Agreement(rent, renter);
+        await Reserve(rent, lease); await Activate(rent, lease, renter); renter.ThrowAfterPayment = false;
+        await rent.Ledger.ReconcileAsync(renter, rent.Registry.GetShip);
+        check(renter.Gold == 5000 && rent.Ship.Rental == null && !rent.Ledger.IsFrozen(rent.Ship) && ShipRentalService.Available(rent.Ship, "southport"),
+            "An interrupted rental checkout is refunded and its cutter can be rented again.");
     }
     static async Task CrewChecks(Action<bool, string> check)
     {

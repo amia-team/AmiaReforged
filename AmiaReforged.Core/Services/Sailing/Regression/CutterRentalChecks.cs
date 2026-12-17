@@ -15,7 +15,7 @@ static class CutterRentalChecks
         public string Account => account;
         public string Character => account + "-character";
         public bool IsValid => true;
-        public long Gold { get; private set; } = 1000;
+        public long Gold { get; set; } = 1000;
         public int Calls { get; private set; }
         public void ChangeGold(int delta, string? receipt = null)
         { if (Gold + delta < 0) throw new InvalidOperationException("Insufficient funds."); Gold += delta; Calls++; }
@@ -175,6 +175,7 @@ static class CutterRentalChecks
             check(ShipAccessService.MayRecoverRentalVisit(a, wa.Account, la.RentalId) && !ShipAccessService.MayRecoverRentalVisit(a, wb.Account, la.RentalId) &&
                 !ShipAccessService.MayRecoverRentalVisit(a, wa.Account, Guid.NewGuid().ToString("N")),
                 "Reconnect requires current account authorization and the same voyage generation, never a stale cutter visit.");
+            wa.Gold += 20000; // Enough for a full hold, so the refusal below is about capacity.
             var trade = await fleet.Ledger.ExecuteAsync([a], st => MaritimeMarketEngine.PortTrade(st, st.Vessels[a.ShipId], a.CargoCapacity,
                 "southport", "grain", 60, true, wa.Gold, DateTime.UtcNow), () => true, wa);
             check(trade.Success && a.Cargo.Single().Quantity == 60 && b.Cargo.Count == 0 && !ReferenceEquals(a.Cargo, b.Cargo),

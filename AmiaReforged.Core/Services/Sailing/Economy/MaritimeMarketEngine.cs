@@ -15,13 +15,13 @@ public static class MaritimeMarketEngine
         {
             MaritimeMarket market = pair.Value;
             if (market == null || pair.Key != market.PortId || string.IsNullOrWhiteSpace(market.IslandId) ||
-                market.Treasury < 0 || market.Treasury > market.MaximumTreasury || market.Goods == null || market.Goods.Count == 0)
+                market.Treasury < 0 || market.Treasury > market.MaximumTreasury || market.TargetTreasury < 0 || market.TreasuryPerPeriod < 0 || market.Goods == null || market.Goods.Count == 0)
                 throw new InvalidDataException("Invalid port market.");
             foreach (var entry in market.Goods)
             {
                 MarketCommodity g = entry.Value;
                 if (g == null || entry.Key != g.Id || g.Floor < 1 || g.Spread < 1 || g.Ceiling > 1000000 || g.Ceiling <= (long)g.Floor + g.Spread ||
-                    g.BasePrice < g.Floor || g.BasePrice > g.Ceiling || g.UnitsPerPriceStep < 1 || g.MaximumStock < 1 ||
+                    g.BasePrice < g.Floor || g.BasePrice > g.Ceiling || g.UnitsPerPriceStep < 1 || g.RecoveryPercent is < 0 or > 100 || g.MaximumStock < 1 ||
                     g.Stock < 0 || g.Stock > g.MaximumStock || g.TargetStock < 0 || g.TargetStock > g.MaximumStock)
                     throw new InvalidDataException("Invalid commodity stock/pricing.");
             }
@@ -56,6 +56,28 @@ public static class MaritimeMarketEngine
                 i.BeforeGold > uint.MaxValue || i.AfterGold > uint.MaxValue || i.AfterGold - i.BeforeGold != i.GoldDelta))
             throw new InvalidDataException("Invalid payment journal.");
     }
+    /// <summary>Applies configured market settings to a saved economy. Live values (stock, treasury, adjustment time) are
+    /// kept and only clamped to new limits. New ports and goods are added. Saved ones missing from the configuration are
+    /// kept unchanged, so no stock, gold or cargo is lost; their names are returned.</summary>
+    public static List<string> ApplySettings(MaritimeEconomyState state, IEnumerable<MaritimeMarket> configured)
+    {
+        var settings = configured.ToDictionary(m => m.PortId, StringComparer.Ordinal);
+        foreach (var source in settings.Values)
+        {
+            if (!state.Markets.TryGetValue(source.PortId, out var market)) { state.Markets[source.PortId] = Copy(source); continue; }
+            market.IslandId = source.IslandId;
+            market.MaximumTreasury = source.MaximumTreasury; market.TargetTreasury = source.TargetTreasury; market.TreasuryPerPeriod = source.TreasuryPerPeriod;
+            market.Treasury = Math.Min(market.Treasury, market.MaximumTreasury);
+            foreach (var good in source.Goods.Values)
+            {
+                var updated = Copy(good);
+                if (market.Goods.TryGetValue(good.Id, out var live)) updated.Stock = Math.Min(live.Stock, updated.MaximumStock);
+                market.Goods[good.Id] = updated;
+            }
+        }
+        return state.Markets.Values.SelectMany(m => !settings.TryGetValue(m.PortId, out var source) ? [m.PortId] :
+            m.Goods.Keys.Where(g => !source.Goods.ContainsKey(g)).Select(g => m.PortId + "/" + g)).ToList();
+    }
     public static bool IsOpen(ShipRentalStatus status) => status is ShipRentalStatus.Active or ShipRentalStatus.CheckoutPending or ShipRentalStatus.RecoveryRequired;
     public static (int Buy, int Sell) Prices(MarketCommodity g, int? stock = null)
     {
@@ -68,11 +90,25 @@ public static class MaritimeMarketEngine
         if (market.AdjustedAt == default) { market.AdjustedAt = now; return; }
         int periods = (int)Math.Clamp((now - market.AdjustedAt).TotalSeconds / seconds, 0, 12);
         if (periods == 0) return;
-        foreach (var g in market.Goods.Values) g.Stock = (int)Math.Clamp(g.Stock + (long)periods * g.PeriodSupply, 0, g.MaximumStock);
+        // Older configurations used a negative supply for goods a port consumes; only its size matters now.
+        // Recovering a share of the gap makes heavy traffic lower prices gradually instead of collapsing them.
+        foreach (var g in market.Goods.Values)
+            for (int n = 0; n < periods; n++)
+                g.Stock = Toward(g.Stock, g.TargetStock, Math.Max(Math.Abs((long)g.PeriodSupply), Math.Abs((long)g.TargetStock - g.Stock) * g.RecoveryPercent / 100));
+        market.Treasury = Toward(market.Treasury, Math.Min(market.TargetTreasury, market.MaximumTreasury), (long)periods * market.TreasuryPerPeriod);
         market.AdjustedAt = now;
     }
+    private static int Toward(int value, int target, long step) =>
+        (int)(value < target ? Math.Min(target, value + step) : Math.Max(target, value - step));
+    /// <summary>A merchant banks gold above its working balance, returning its profit to the ports it trades with.</summary>
+    public static void BankSurplus(MaritimeMarket market, VesselEconomics merchant, int workingGold)
+    {
+        long room = Math.Min(2L * market.TargetTreasury, market.MaximumTreasury) - market.Treasury;
+        int deposit = (int)Math.Clamp(room, 0, Math.Max(0, merchant.MerchantGold - workingGold));
+        merchant.MerchantGold -= deposit; market.Treasury += deposit;
+    }
     public static VesselEconomics Capture(ShipState ship) => new()
-    { ShipId = ship.ShipId, Cargo = Copy(ship.Cargo), MerchantGold = ship.MerchantGold, RentalPoolId = ship.RentalPoolId,
+    { ShipId = ship.ShipId, Cargo = Copy(ship.Cargo), CargoOwner = ship.CargoOwner, CargoClaimedAt = ship.CargoClaimedAt, MerchantGold = ship.MerchantGold, RentalPoolId = ship.RentalPoolId,
         RentalStorageRevision = ship.RentalStorageRevision, RentalStored = ship.IsStored, RentalStoredPort = ship.StoredPortId,
         RentalArea = ship.AreaResRef, RentalX = ship.X, RentalY = ship.Y, RentalZ = ship.Z, RentalHeading = ship.Heading, RentalHull = ship.Hull,
         ArrivalSequence = ship.MerchantArrivalSequence, ArrivalPort = ship.CurrentTradePortId, Departure = ship.PortDepartureTime };
@@ -87,7 +123,7 @@ public static class MaritimeMarketEngine
             ship.Heading = snapshot.RentalHeading; ship.Hull = snapshot.RentalHull; ship.Stop(); ship.HelmsmanPCKey = null;
         }
         ship.RentalStorageRevision = snapshot.RentalStorageRevision;
-        ship.Cargo = Copy(snapshot.Cargo); ship.MerchantGold = snapshot.MerchantGold;
+        ship.Cargo = Copy(snapshot.Cargo); ship.CargoOwner = snapshot.CargoOwner; ship.CargoClaimedAt = snapshot.CargoClaimedAt; ship.MerchantGold = snapshot.MerchantGold;
         ship.RentalPoolId = snapshot.RentalPoolId;
         if (snapshot.ArrivalSequence > ship.MerchantArrivalSequence)
         {
@@ -103,6 +139,16 @@ public static class MaritimeMarketEngine
         if (cargo == null) ship.Cargo.Add(new() { ItemId = item, Quantity = amount }); else cargo.Quantity += amount;
         ship.Cargo.RemoveAll(c => c.Quantity == 0);
     }
+    /// <summary>The exact port price for a whole quantity, shared by the trade window and the transaction.</summary>
+    public static long PortTotal(MarketCommodity good, int quantity, bool buys)
+    {
+        long total = 0;
+        // Marginal sale uses stock AFTER receipt. Buying then selling the same
+        // units therefore pays the spread at each matching stock level.
+        for (int n = 0; n < quantity; n++)
+            total += buys ? Prices(good, good.Stock - n).Buy : Prices(good, good.Stock + n + 1).Sell;
+        return total;
+    }
     public static int PortTrade(MaritimeEconomyState state, VesselEconomics ship, int capacity,
         string portId, string item, int quantity, bool buys, long availableGold, DateTime now)
     {
@@ -113,11 +159,7 @@ public static class MaritimeMarketEngine
             throw new InvalidOperationException("Your ship's cargo hold is full for this quantity.");
         if (!buys && (quantity > Cargo(ship, item) || good.Stock + (long)quantity > good.MaximumStock))
             throw new InvalidOperationException("Insufficient cargo or port storage capacity.");
-        long total = 0;
-        // Marginal sale uses stock AFTER receipt. Buying then selling the same
-        // units therefore pays the spread at each matching stock level.
-        for (int n = 0; n < quantity; n++)
-            total += buys ? Prices(good, good.Stock - n).Buy : Prices(good, good.Stock + n + 1).Sell;
+        long total = PortTotal(good, quantity, buys);
         if (total > int.MaxValue || total <= 0 || (buys && (total > availableGold || port.Treasury + total > port.MaximumTreasury)) ||
             (!buys && (total > port.Treasury || availableGold + total > int.MaxValue)))
             throw new InvalidOperationException("Insufficient gold or treasury/gold limit reached.");
