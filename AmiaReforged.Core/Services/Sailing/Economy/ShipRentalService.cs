@@ -133,7 +133,7 @@ public sealed class ShipRentalService(ShipRegistryService registry, ShipPortServ
                     await CancelAsync(ship, record, wallet, false);
                 return MaritimeResult.Fail("Checkout transfer failed. The ship remains stored; any unresolved payment is frozen for administrator recovery.");
             }
-            return MaritimeResult.Ok($"Voyage rental started: {ship.ShipName}. Fee {record.Fee} gp; deposit {record.Deposit} gp. Return at Southport after docking and unloading cargo.");
+            return MaritimeResult.Ok($"Voyage rental started: {ship.ShipName}. Fee {record.Fee} gp; deposit {record.Deposit} gp. You can dock at any port. To end the rental, dock at Southport with no cargo aboard.");
         }
         finally { _checkouts.Remove(shipId); }
     }

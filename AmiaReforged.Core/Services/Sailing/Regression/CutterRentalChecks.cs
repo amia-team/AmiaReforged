@@ -195,6 +195,15 @@ static class CutterRentalChecks
             var snapshot = ShipSnapshotCodec.Capture(a); var payload = JsonSerializer.Deserialize<ShipSnapshotPayload>(snapshot.SnapshotJson!)!;
             payload.DeckAreaResRef = b.DeckAreaResRef; snapshot.SnapshotJson = JsonSerializer.Serialize(payload);
             check(!ShipSnapshotCodec.TryRestore(a, snapshot, out _) && a.DeckAreaResRef != b.DeckAreaResRef, "A changed persisted deck cannot mutate a configured cutter.");
+            fleet.Storage.StoreShip(a, "driftwood_isle"); await fleet.Persistence.TrySaveState(a);
+            using (var reboot = new Fleet(directory))
+            {
+                await reboot.Initialize(); var docked = reboot.Cutters[0];
+                check(reboot.Ledger.Ready && docked.IsStored && docked.StoredPortId == "driftwood_isle" && docked.Rental?.RentalId == la.RentalId &&
+                    docked.Cargo.Single().Quantity == 60, "A cutter docked at Driftwood is still there, rented and loaded, after a restart.");
+            }
+            check(!ShipRentalService.CanReturn(a, wa.Account, "driftwood_isle", false), "A rental cannot be ended at Driftwood.");
+            fleet.Storage.RetrieveShip(a, "driftwood_isle");
             fleet.Storage.StoreShip(a, "southport"); fleet.Storage.StoreShip(b, "southport");
             check(!ShipRentalService.CanReturn(a, wa.Account, "southport", false) && !ShipRentalService.CanReturn(b, wb.Account, "southport", true) &&
                 !ShipRentalService.CanReturn(b, wa.Account, "southport", false), "Cargo, occupants and a different renter independently prevent deck release.");

@@ -18,7 +18,7 @@ public sealed record DockyardRentalAgreement(string Name, string Terms, string E
         (ship == null ? "" : $"{(CutterRentalFleet.IsCutter(ship) ? "Cutter" : ship.SpritePrefix)} / Hull {ship.Hull}/{ship.MaximumHull}"),
         $"Fee: {lease.Fee} gp / Deposit: {lease.Deposit} gp\nDamage: {lease.DamageRate} gp per hull\nRefund owed: {lease.GoldOwed} gp",
         canReturn ? "RETURN ELIGIBLE\nDocked, empty and unoccupied." : ship == null ? "Vessel unavailable" :
-            lease.Status != ShipRentalStatus.Active ? "Pending / recovery required" : !ship.IsStored ? "Dock at Southport before return" :
+            lease.Status != ShipRentalStatus.Active ? "Pending / recovery required" : !ship.IsStored || ship.StoredPortId != lease.PortId ? "Dock at Southport before return" :
             ship.Cargo.Any(c => c.Quantity > 0) ? "Unload cargo before return" : "Return requires an unoccupied vessel. Retrieve is available only to its renter.",
         canRetrieve, canReturn)
     {
@@ -29,10 +29,10 @@ public sealed record DockyardRentalAgreement(string Name, string Terms, string E
         Fee = $"Fee: {lease.Fee} gp", Deposit = $"Deposit: {lease.Deposit} gp", Refund = $"Refund owed: {lease.GoldOwed} gp",
         ReturnStatus = canReturn ? "RETURN ELIGIBLE" : "RETURN UNAVAILABLE",
         ReturnReason = canReturn ? "Docked, empty, unoccupied." : ship == null ? "Vessel unavailable" :
-            lease.Status != ShipRentalStatus.Active ? "Pending / recovery required" : !ship.IsStored ? "Dock at Southport" :
+            lease.Status != ShipRentalStatus.Active ? "Pending / recovery required" : !ship.IsStored || ship.StoredPortId != lease.PortId ? "Dock at Southport" :
             ship.Cargo.Any(c => c.Quantity > 0) ? "Unload cargo before return." : !canRetrieve ? "Retrieval unavailable here." : "Vessel must be unoccupied.",
         ReturnDetail = canReturn ? "" : ship == null ? "Refresh the dockyard." :
-            lease.Status != ShipRentalStatus.Active ? "Refresh / verify agreement." : !ship.IsStored ? "before returning the ship." :
+            lease.Status != ShipRentalStatus.Active ? "Refresh / verify agreement." : !ship.IsStored || ship.StoredPortId != lease.PortId ? "before returning the ship." :
             ship.Cargo.Any(c => c.Quantity > 0) ? "Use CARGO / MARKET." : !canRetrieve ? "Refresh / verify agreement." : "Have everyone disembark."
     };
 }

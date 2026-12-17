@@ -343,9 +343,8 @@ static class MaritimeChecks
         ShipState cutter = new() { ShipId = "cutter", ShipName = "cutter", DeckAreaResRef = "deck", AreaResRef = "ocean_01",
             DefinitionId = CutterRentalFleet.DefinitionId, RentalPoolId = "southport" };
         check(ports.Values.All(p => ShipPortService.AcceptsStorage(communal, p)), "Communal ships can dock at both ports.");
-        check(CutterRentalFleet.IsCutter(cutter) && ShipPortService.AcceptsStorage(cutter, ports["southport"]) &&
-            !ShipPortService.AcceptsStorage(cutter, ports["driftwood_isle"]),
-            "Rental cutters dock only where their agreement is listed, so they cannot be stranded at Driftwood.");
+        check(CutterRentalFleet.IsCutter(cutter) && ports.Values.All(p => ShipPortService.AcceptsStorage(cutter, p)),
+            "Rental cutters can dock at both ports.");
     }
     /// <summary>Fixed small numbers for exact transaction checks, independent of balance changes to the live defaults.</summary>
     internal static MaritimeOptions SmallMarkets()

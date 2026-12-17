@@ -37,7 +37,8 @@ public sealed class DockyardSelectionState(string port, string account)
         _choices[DockyardMode.Rent] = offers.Where(o => o.PortId == Port).Select(o =>
             new DockyardChoice(checked(++_nextValue), o.ShipId, registry.GetShip(o.ShipId)?.ShipName ?? o.ShipName,
                 registry.GetShip(o.ShipId), MaritimeMarketEngine.Copy(o))).ToArray();
-        _choices[DockyardMode.ActiveRental] = agreements.Where(a => a.PortId == Port && a.RenterAccount == Account && MaritimeMarketEngine.IsOpen(a.Status))
+        _choices[DockyardMode.ActiveRental] = agreements.Where(a => a.RenterAccount == Account && MaritimeMarketEngine.IsOpen(a.Status) &&
+                (a.PortId == Port || IsDockedHere(registry.GetShip(a.ShipId), a)))
             .OrderBy(a => a.ShipId, StringComparer.Ordinal).ThenBy(a => a.RentalId, StringComparer.Ordinal)
             .Select(a => new DockyardChoice(checked(++_nextValue), a.ShipId, registry.GetShip(a.ShipId)?.ShipName ?? a.ShipId,
                 registry.GetShip(a.ShipId), Agreement: a)).ToArray();
@@ -45,6 +46,10 @@ public sealed class DockyardSelectionState(string port, string account)
         if (!_initialized) SelectDefault();
         _initialized = true;
     }
+
+    /// <summary>A rental is listed at its own port, and at any other port where its ship is docked.</summary>
+    private bool IsDockedHere(ShipState? ship, ShipRentalRecord agreement) =>
+        ship is { IsStored: true } && ship.StoredPortId == Port && ship.Rental?.RentalId == agreement.RentalId;
 
     private static bool SameSubject(DockyardChoice current, DockyardChoice prior) =>
         current.ShipId == prior.ShipId && ReferenceEquals(current.Ship, prior.Ship) &&
@@ -116,7 +121,7 @@ public sealed class DockyardSelectedVessel
             ShipAccessService.Owns(ship, state.Account);
         var offer = choice?.Offer is { } slot ? DockyardRentalOffer.Create(slot, canonical ? ship : null,
             checkoutEnabled, canonical && checkoutEnabled && resourcesAvailable(ship!), canonical && hasOccupants(ship!)) : null;
-        bool returning = leaseMatches && retrieval && ship!.Cargo.All(c => c.Quantity == 0) && !hasOccupants(ship);
+        bool returning = leaseMatches && retrieval && ship!.Rental!.PortId == state.Port && ship.Cargo.All(c => c.Quantity == 0) && !hasOccupants(ship);
         var agreement = rental is { } record ? DockyardRentalAgreement.Create(record, canonical ? ship : null,
             leaseMatches && retrieval, returning) : null;
         var view = new DockyardSelectedVessel

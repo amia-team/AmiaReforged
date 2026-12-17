@@ -437,7 +437,27 @@ static class DockyardDropdownChecks
         f.Storage.RetrieveShip(cutter, "southport");
         check(!f.Details()[DockyardAction.RetrieveRental].Enabled && !f.Details()[DockyardAction.ReturnRental].Enabled && f.Details().Lines[5] == "Location: ocean_01",
             "At-sea rentals expose their location and remain ineligible for stored retrieval/return.");
+        f.Storage.StoreShip(cutter, "driftwood_isle");
+        DockyardSelectionState At(string port, string account)
+        {
+            var view = new DockyardSelectionState(port, account);
+            view.Refresh(f.Registry, DockyardShipList.Create(f.Registry, f.Storage, port, ship => ShipAccessService.MayCommand(ship, account)), [], f.Agreements);
+            view.ChangeMode((int)DockyardMode.ActiveRental); return view;
+        }
+        DockyardSelectedVessel Look(DockyardSelectionState view) => DockyardSelectedVessel.Capture(view, f.Registry, f.Storage,
+            ship => ShipAccessService.MayCommand(ship, view.Account), true, _ => true, _ => false, _ => true);
+        var away = At("driftwood_isle", "owner"); var awayDetails = Look(away);
+        check(away.Selected?.ShipId == cutter.ShipId && awayDetails[DockyardAction.RetrieveRental].Enabled && awayDetails[DockyardAction.Market].Enabled &&
+            !awayDetails[DockyardAction.ReturnRental].Enabled && awayDetails[DockyardAction.ReturnRental].Reason.Contains("Southport"),
+            "A cutter docked at Driftwood can be retrieved and traded there by its renter; the rental itself ends at Southport.");
+        check(At("driftwood_isle", "guest").Choices.Count == 0, "Other players do not see a rental docked at Driftwood.");
+        var home = Look(At("southport", "owner"));
+        check(!home[DockyardAction.RetrieveRental].Enabled && !home[DockyardAction.ReturnRental].Enabled && home.Lines[5] == "Storage port: driftwood_isle",
+            "Southport still lists the rental and shows where the cutter is docked.");
+        f.Storage.RetrieveShip(cutter, "driftwood_isle");
+        check(At("driftwood_isle", "owner").Choices.Count == 0, "Once the cutter sails, Driftwood no longer lists it.");
         f.Storage.StoreShip(cutter, "southport");
+        check(f.Details()[DockyardAction.ReturnRental].Enabled, "Back at Southport the rental can be returned.");
         string before = System.Text.Json.JsonSerializer.Serialize(f.Registry.GetShips().Select(ship => ShipSnapshotCodec.Capture(ship)).ToArray());
         string leasesBefore = System.Text.Json.JsonSerializer.Serialize(f.Agreements);
         foreach (var mode in Enum.GetValues<DockyardMode>()) { s.ChangeMode((int)mode); f.Details(); f.Refresh(); }

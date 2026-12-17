@@ -117,11 +117,9 @@ public sealed class ShipPortService : IDisposable
         return await RecoverStoredPlayerAsync(ship, player);
     }
 
-    /// <summary>The island has a shipyard, and the ship could be retrieved from it again.
-    /// Rental agreements are only listed at their own port, so a cutter stored elsewhere would be stranded.</summary>
+    /// <summary>The island has a shipyard, so any ship, rental cutters included, can be stored and retrieved there.</summary>
     public static bool AcceptsStorage(ShipState ship, IslandLocation island) =>
-        !string.IsNullOrWhiteSpace(island.ShipyardTag) &&
-        (!CutterRentalFleet.IsCutter(ship) || (ship.Rental?.PortId ?? ship.RentalPoolId ?? "southport") == island.Id);
+        !string.IsNullOrWhiteSpace(island.ShipyardTag);
 
     public async Task<bool> DockAsync(ShipState ship, NwPlayer player)
     {

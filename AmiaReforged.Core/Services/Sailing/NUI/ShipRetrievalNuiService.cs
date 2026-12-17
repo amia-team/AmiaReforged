@@ -113,7 +113,7 @@ public sealed class ShipRetrievalNuiService : IDisposable
     {
         var state = view.Selection;
         var currentLease = state.Selected?.Agreement == null ? null : _rentals.ForAccount(state.Account).SingleOrDefault(a =>
-            a.RentalId == state.Selected!.RentalId && a.ShipId == state.Selected.ShipId && a.PortId == state.Port && a.RenterAccount == state.Account);
+            a.RentalId == state.Selected!.RentalId && a.ShipId == state.Selected.ShipId && a.RenterAccount == state.Account);
         bool current = state.Selected?.Agreement == null || currentLease != null;
         bool offerCurrent = state.Selected?.Offer is not { } captured || _rentals.Definitions.Any(d => d.ShipId == state.Selected.ShipId && d.PortId == state.Port &&
             System.Text.Json.JsonSerializer.Serialize(d) == System.Text.Json.JsonSerializer.Serialize(captured));
