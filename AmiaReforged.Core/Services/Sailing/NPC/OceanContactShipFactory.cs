@@ -18,7 +18,7 @@ public static class OceanContactShipFactory
             ShipType = contact.Type == EncounterType.Pirate ? ShipType.Pirate : ShipType.Merchant,
             DeckAreaResRef = contact.Type == EncounterType.Pirate ? "pirate_brig_d" : "merchant_ship_d",
             AreaResRef = contact.AreaResRef, X = contact.X, Y = contact.Y, Z = contact.Z,
-            Heading = Heading.West, MaximumHull = 100, Hull = 100, WeaponResRef = "ship_cannon",
+            Heading = Heading.West, MaximumHull = 100, Hull = 100, WeaponResRef = "ship_catapult",
             // Pirate AI owns pursuit; merchants require an explicitly configured route.
             Underway = false,
             SpritePrefix = contact.ShipResRef switch

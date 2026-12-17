@@ -71,7 +71,9 @@ public static class ShipSnapshotCodec
         // Validation above is complete before any live state is changed.
         ship.AreaResRef = saved.AreaResRef; ship.X = saved.X; ship.Y = saved.Y; ship.Z = saved.Z;
         ship.Heading = saved.Heading; ship.MaximumHull = maximum; ship.Hull = saved.Hull;
-        ship.WeaponResRef = !ship.AllowsWeapons ? "" : string.IsNullOrWhiteSpace(saved.WeaponResRef) ? "ship_cannon" : saved.WeaponResRef;
+        // Both cannons are switched off: ships saved with one now carry the catapult.
+        ship.WeaponResRef = !ship.AllowsWeapons ? "" : string.IsNullOrWhiteSpace(saved.WeaponResRef) ||
+            saved.WeaponResRef.ToLowerInvariant() is "ship_cannon" or "ship_heavy_cannon" ? "ship_catapult" : saved.WeaponResRef;
         ship.HelmsmanPCKey = null; ship.IsDocking = false; ship.IsEconomyBusy = false; ship.Stop();
         if (payload == null) return true; // Legacy rows restart safely, with definition defaults.
         ship.RentalStorageRevision = payload.RentalStorageRevision;

@@ -400,8 +400,8 @@ public partial class SailingNuiService : IDisposable
         var damage = InfoLabel(_damageRangeBind); damage.Tooltip = _weaponStatsBind;
         var cycle = InfoLabel(_cycleArcBind); cycle.Tooltip = _weaponStatsBind;
         details.Children.Add(damage); details.Children.Add(cycle); details.Children.Add(InfoLabel(_weaponStatusBind));
-        details.Children.Add(Controls(("CANNON", "weapon_cannon_button"), ("BALLISTA", "weapon_ballista_button")));
-        details.Children.Add(Controls(("CATAPULT", "weapon_catapult_button"), ("HEAVY CANNON", "weapon_heavy_cannon_button")));
+        // OFF: ("CANNON", "weapon_cannon_button") and ("HEAVY CANNON", "weapon_heavy_cannon_button"), replaced by the catapult.
+        details.Children.Add(Controls(("CATAPULT", "weapon_catapult_button"), ("BALLISTA", "weapon_ballista_button")));
         details.Children.Add(Controls(("REPAIR", "repair_button")));
         details.Children.Add(SectionHeader("COMMAND LOG"));
         foreach (var bind in _logLines) { var line = InfoLabel(bind); line.Tooltip = _combatMessageBind; details.Children.Add(line); }

@@ -12,6 +12,8 @@ public class ShipCombatService
     { ResRef = "", DisplayName = "Unarmed", Damage = 0, Cooldown = TimeSpan.Zero, MaxRange = 0, Arc = WeaponArc.Forward };
 
 
+    // OFF: the cannon is replaced by the catapult. See SAILING_RULES.md.
+/*
     private static readonly ShipWeapon DefaultCannon =
         new()
         {
@@ -33,6 +35,7 @@ public class ShipCombatService
             Arc =
                 WeaponArc.Broadside
         };
+*/
 
     private static readonly ShipWeapon Ballista =
         new()
@@ -78,6 +81,8 @@ public class ShipCombatService
                 WeaponArc.Broadside
         };
 
+    // OFF: the heavy cannon is removed from play.
+/*
     private static readonly ShipWeapon HeavyCannon =
         new()
         {
@@ -99,16 +104,18 @@ public class ShipCombatService
             Arc =
                 WeaponArc.Broadside
         };
+*/
 
     private static readonly Dictionary<string, ShipWeapon>
         Weapons =
             new(
                 StringComparer.OrdinalIgnoreCase)
             {
-                {
-                    "ship_cannon",
-                    DefaultCannon
-                },
+                // OFF: replaced by ship_catapult.
+                //{
+                //    "ship_cannon",
+                //    DefaultCannon
+                //},
 
                 {
                     "ship_ballista",
@@ -118,12 +125,13 @@ public class ShipCombatService
                 {
                     "ship_catapult",
                     Catapult
-                },
-
-                {
-                    "ship_heavy_cannon",
-                    HeavyCannon
                 }
+
+                // OFF: removed from play.
+                //{
+                //    "ship_heavy_cannon",
+                //    HeavyCannon
+                //}
             };
 
     private static readonly Logger Log =
@@ -187,9 +195,9 @@ public class ShipCombatService
         }
 
         if (_unknownWeaponWarnings.Add(weaponResRef ?? "<null>"))
-            Log.Warn("Unknown ship weapon ResRef '{0}'; using default Cannon.", weaponResRef);
+            Log.Warn("Unknown ship weapon ResRef '{0}'; using the default Catapult.", weaponResRef);
 
-        return DefaultCannon;
+        return Catapult;
     }
     private static bool IsUnarmed(ShipState ship) => !ship.AllowsWeapons || CutterRentalFleet.IsCutter(ship) || ship.WeaponResRef == "";
     public ShipWeapon GetWeapon(ShipState ship) => IsUnarmed(ship) ? Unarmed : GetWeapon(ship.WeaponResRef);

@@ -649,12 +649,13 @@ public class HelmService : IDisposable
 
 
 
-                case "weapon_cannon_button":
-                    _ = EquipWeapon(
-                         shipName,
-                         obj.Player,
-                        "ship_cannon");
-                    break;
+                // OFF: replaced by the catapult.
+                //case "weapon_cannon_button":
+                //    _ = EquipWeapon(
+                //         shipName,
+                //         obj.Player,
+                //        "ship_cannon");
+                //    break;
 
                 case "weapon_ballista_button":
                     _ = EquipWeapon(
@@ -670,12 +671,13 @@ public class HelmService : IDisposable
                      "ship_catapult");
                     break;
 
-                case "weapon_heavy_cannon_button":
-                    _ = EquipWeapon(
-                        shipName,
-                            obj.Player,
-                        "ship_heavy_cannon");
-                    break;
+                // OFF: removed from play.
+                //case "weapon_heavy_cannon_button":
+                //    _ = EquipWeapon(
+                //        shipName,
+                //            obj.Player,
+                //        "ship_heavy_cannon");
+                //    break;
             }
 
             _chartDiscoveryService.RevealAroundShip(

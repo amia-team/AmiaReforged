@@ -34,5 +34,5 @@ public class SavedShipState
     /// on the ship.
     /// </summary>
     public string WeaponResRef { get; set; } =
-        "ship_cannon";
+        "ship_catapult";
 }

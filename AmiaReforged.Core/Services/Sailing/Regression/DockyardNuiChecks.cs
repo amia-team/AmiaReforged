@@ -401,7 +401,7 @@ static class DockyardDropdownChecks
             "Market eligibility is independent of retrieval permission.");
         f.Sea.WeaponResRef = "";
         check(f.Details().Lines[4] == "Weapons: None equipped / weapons permitted", "Weapon permission does not falsely imply an equipped weapon.");
-        f.Sea.WeaponResRef = "ship_cannon";
+        f.Sea.WeaponResRef = "ship_catapult";
         s.ChangeMode((int)DockyardMode.Rent); var cutter = s.Selected!.Ship!;
         var offer = f.Details();
         check(offer[DockyardAction.Rent] is { Visible: true, Enabled: true } && !offer[DockyardAction.Retrieve].Visible && !offer[DockyardAction.Market].Visible &&
@@ -1239,7 +1239,7 @@ static class NauticalChartChecks
             var buttons = NauticalChartRecoveryChecks.Elements(side).OfType<NuiButton>().Where(b => b.Id != "sailing_target_select").Select(b => b.Id).ToArray();
             var expected = new[] { "left_button", "ahead_button", "right_button", "astern_button", "stop_button", "dock_button", "hail_button",
                 "trade_button", "port_market_button", "attack_button", "hail_contact_button", "board_button", "accept_board_button", "reject_board_button",
-                "weapon_cannon_button", "weapon_ballista_button", "weapon_catapult_button", "weapon_heavy_cannon_button", "repair_button",
+                "weapon_ballista_button", "weapon_catapult_button", "repair_button",
                 "leave_button", "hostile_board_button", "chart_confirm", "chart_cancel" };
             check(buttons.Order().SequenceEqual(expected.Order()) && side.Children.OfType<NuiLabel>().All(l => l.Height >= 28),
                 "Every existing Sailing command remains present, with readable labels and unchanged event identities.");

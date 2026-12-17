@@ -81,7 +81,7 @@ static class SeaSpriteStorageChecks
                     sea.HelmsmanPCKey == null && sea.DestinationAreaResRef == null && fleet.Navigation.GetRoute(sea) == null,
                     "Fresh stored state has no helm, movement or autonomous route.");
                 check(sea.AreaResRef == "ocean_01" && sea.X == 90 && sea.Y == 100 && sea.Z == SeaSprite.Z &&
-                    sea.Hull == 100 && sea.MaximumHull == 100 && sea.WeaponResRef == "ship_cannon" &&
+                    sea.Hull == 100 && sea.MaximumHull == 100 && sea.WeaponResRef == "ship_catapult" &&
                     sea.DeckAreaResRef == "sea_sprite_d2" && sea.SpritePrefix == "sloop" && sea.Heading == SeaSprite.Heading,
                     "Fresh storage uses the configured port anchor and preserves ship equipment and deck definition.");
                 check(!fleet.Storage.GetStoredShips(fleet.Registry.GetShips(), "southport").Any(),

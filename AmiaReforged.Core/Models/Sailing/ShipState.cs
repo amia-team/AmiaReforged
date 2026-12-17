@@ -165,7 +165,7 @@ public class ShipState
     /// on the ship.
     /// </summary>
     public string WeaponResRef { get; set; } =
-        "ship_cannon";
+        "ship_catapult";
 
     /// <summary>
     /// The port where this ship is currently stored.

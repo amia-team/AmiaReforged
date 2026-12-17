@@ -17,7 +17,7 @@ public sealed record ShipDefinition(
     Heading Heading,
     ShipType ShipType,
     int Hull,
-    string WeaponResRef = "ship_cannon")
+    string WeaponResRef = "ship_catapult")
 {
     public string StableId { get; init; } = ShipName; // Legacy persisted IDs remain unchanged when a display name is changed.
     public string? DefinitionId { get; init; }

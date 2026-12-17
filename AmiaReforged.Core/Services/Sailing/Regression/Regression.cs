@@ -230,7 +230,7 @@ static class Regression
             AreaResRef = "ocean_01", X = 20, Y = 30, Z = 2 };
         ShipState converted = OceanContactShipFactory.Create(pirateContact)!;
         Check(converted.ShipType == ShipType.Pirate && converted.ShipId == pirateContact.Id && converted.Z == 2 &&
-            converted.Hull == 100 && converted.WeaponResRef == "ship_cannon", "Pirate conversion preserves stable identity, position and configured weapon defaults.");
+            converted.Hull == 100 && converted.WeaponResRef == "ship_catapult", "Pirate conversion preserves stable identity, position and configured weapon defaults.");
         Check(OceanContactShipFactory.Create(new() { Id = "merchant-contact", Name = "Merchant Cog", Type = EncounterType.Merchant,
             AreaResRef = "ocean_01" })?.ShipType == ShipType.Merchant, "Merchant contact conversion preserves ship type.");
         Check(OceanContactShipFactory.Create(new() { Id = "bad", Type = EncounterType.Pirate }) == null,
@@ -249,7 +249,7 @@ static class Regression
         ShipCombatService weapons = new(combatRegistry, encounters,
             new ShipStatePersistenceService(new SailingPersistenceContextFactory(new DatabaseContextFactory())), null!);
         var hit = await weapons.TryNpcAttack(pirate, playerShip);
-        Check(hit.Success && hit.Damage == 10 && hit.RemainingHull == 130, "NPC attacks share hull-aware weapon rules.");
+        Check(hit.Success && hit.Damage == 15 && hit.RemainingHull == 125, "NPC attacks share hull-aware weapon rules.");
         Check((await weapons.TryNpcAttack(pirate, playerShip)).IsCooldown, "NPC cooldown cannot be bypassed.");
         Check((await weapons.TryNpcAttack(pirate, null)).NoTargetFound, "Missing explicit target never falls back.");
         playerShip.IsStored = true;
@@ -283,9 +283,9 @@ static class Regression
         Check(positionAi.GetState(positioned) == PirateCombatState.Position && ShipActionRules.InFiringArc(positioned, aiVictim, weapons.GetWeapon(positioned.WeaponResRef)),
             "Pirates rotate into a validated firing arc before attacking.");
         await positionAi.UpdatePirates([positioned, aiVictim]);
-        Check(aiVictim.Hull == 90 && positionAi.GetState(positioned) == PirateCombatState.Attack, "Pirate positioning leads to a shared validated attack.");
+        Check(aiVictim.Hull == 85 && positionAi.GetState(positioned) == PirateCombatState.Attack, "Pirate positioning leads to a shared validated attack.");
         await positionAi.UpdatePirates([positioned, aiVictim]);
-        Check(aiVictim.Hull == 90, "AI cannot bypass weapon cooldown on the next tick.");
+        Check(aiVictim.Hull == 85, "AI cannot bypass weapon cooldown on the next tick.");
         aiVictim.X = 200;
         await positionAi.UpdatePirates([positioned, aiVictim]);
         Check(positionAi.GetTarget(positioned) == null && !positioned.Underway, "Pirates lose targets outside detection range.");
@@ -380,6 +380,15 @@ static class Regression
             restoredMerchant.Hull == 140 && restoredMerchant.MaximumHull == 140 && restoredMerchant.Cargo[0].Quantity == 50 &&
             restoredRoute!.CurrentWaypointIndex == 0 && restoredMerchant.IsInPort && restoredMerchant.MerchantGold == 900,
             "Coherent merchant snapshots preserve hull, cargo, gold, route, and an existing port stay without executing another trade.");
+        Check(weapons.GetAvailableWeapons().Select(w => w.ResRef).SequenceEqual(["ship_ballista", "ship_catapult"]) &&
+            !weapons.TryEquipWeapon(a, "ship_cannon") && !weapons.TryEquipWeapon(a, "ship_heavy_cannon"), "Only the ballista and catapult can be equipped.");
+        foreach (string? old in new[] { "ship_cannon", "ship_heavy_cannon", "", "ship_ballista" })
+        {
+            SavedShipState armed = ShipSnapshotCodec.Capture(Ship("old-weapon")); armed.WeaponResRef = old!;
+            ShipState rearmed = Ship("old-weapon");
+            Check(ShipSnapshotCodec.TryRestore(rearmed, armed, out _) && rearmed.WeaponResRef == (old == "ship_ballista" ? old : "ship_catapult"),
+                "Ships saved with a cannon return with a catapult; other weapons are kept.");
+        }
         ShipState stored = Ship("durable-stored", hull: 90); stored.IsStored = true; stored.StoredPortId = "southport";
         ShipState restoredStored = Ship("durable-stored");
         Check(ShipSnapshotCodec.TryRestore(restoredStored, ShipSnapshotCodec.Capture(stored), out _) &&
@@ -946,8 +955,8 @@ static class TacticalChartChecks
                     "Each displaced symbol has a thin leader beginning at its true anchor.");
             var lines = TacticalChartProjection.WeaponLines(frame, size);
             var origin = NauticalChartGeometry.Project(own.X, own.Y, size);
-            check(Math.Abs(Math.Sqrt(TacticalChartProjection.DistanceSquared(lines[0].From, origin)) - 10 * size / 640) < .001,
-                "Maximum weapon range is scaled from the real Cannon's 10 world units.");
+            check(Math.Abs(Math.Sqrt(TacticalChartProjection.DistanceSquared(lines[0].From, origin)) - 8 * size / 640) < .001,
+                "Maximum weapon range is scaled from the real Catapult's 8 world units.");
             check(lines[^1].From == origin && lines[^1].To == NauticalChartGeometry.Project(target.X, target.Y, size),
                 "Selected bearing line terminates at true positions, never displaced symbols.");
             renderer = new(); renderer.ToggleMode(); var drawn = renderer.Prepare(frame, size);
@@ -1028,15 +1037,15 @@ static class TacticalChartChecks
             check(f.Tactical!.Weapon == weapon && Math.Abs(Math.Sqrt(TacticalChartProjection.DistanceSquared(origin, lines[0].From)) - weapon.MaxRange * size / 640) < .001,
                 "Each actual equipped weapon supplies its own range, with no presentation substitute.");
         }
-        own.WeaponResRef = "ship_cannon";
+        own.WeaponResRef = "ship_catapult";
         check(TacticalChartProjection.Bearing(90, 5) == "PORT 90 deg" && TacticalChartProjection.Bearing(270, 5) == "STBD 90 deg" &&
             TacticalChartProjection.Bearing(0, 5) == "BOW 0 deg" && TacticalChartProjection.Bearing(180, 5) == "STERN 180 deg" &&
             TacticalChartProjection.Bearing(90, 0) == "COINCIDENT", "Relative bearing distinguishes both sides, bow, stern and coincident positions.");
         target.X = 325; target.Y = 320;
-        check(Capture().Tactical is { InRange: true, InArc: false, AttackStatus: "OUT OF ARC" }, "Bow target is in Cannon range but outside its broadside.");
-        target.X = 320; target.Y = 331;
+        check(Capture().Tactical is { InRange: true, InArc: false, AttackStatus: "OUT OF ARC" }, "Bow target is in Catapult range but outside its broadside.");
+        target.X = 320; target.Y = 329;
         check(Capture().Tactical is { InRange: false, InArc: true, AttackStatus: "OUT OF RANGE" }, "Range and arc statuses remain independent.");
-        target.Y = 330; check(Capture().Tactical is { InRange: true, AttackStatus: "READY" }, "Exact maximum range is inclusive.");
+        target.Y = 328; check(Capture().Tactical is { InRange: true, AttackStatus: "READY" }, "Exact maximum range is inclusive.");
         check(Capture(false).Tactical!.AttackStatus == "NOT AUTHORIZED", "Tactical readiness honors denied weapon authorization.");
         own.Hull = 0; check(Capture().Tactical!.AttackStatus == "HULL DISABLED", "Disabled hull blocks attack readiness."); own.Hull = 100;
         target.Hull = 0; check(Capture().Tactical!.AttackStatus == "TARGET DISABLED", "Disabled target blocks attack readiness."); target.Hull = 100;
@@ -1044,7 +1053,7 @@ static class TacticalChartChecks
         for (int i = 0; i < 10; i++) check(Capture().Tactical!.AttackStatus == "READY" && target.Hull == 100 && combat.GetCooldownRemaining(own) == TimeSpan.Zero,
             "Repeated readiness previews never consume cooldown or damage hull.");
         var hit = await combat.TryNpcAttack(own, target);
-        check(hit.Success && hit.Damage == 10 && hit.RemainingHull == 90 && Capture().Tactical!.AttackStatus == "RELOADING" &&
+        check(hit.Success && hit.Damage == 15 && hit.RemainingHull == 85 && Capture().Tactical!.AttackStatus == "RELOADING" &&
             (await combat.TryNpcAttack(own, target)).IsCooldown, "Real attacks retain damage and cooldown; chart reflects reloading without bypassing it.");
         foreach (var cutter in new[] { new ShipState { ShipId = "cut1", ShipName = "Cutter", DeckAreaResRef = "cutter1", AreaResRef = "ocean_01", X = 320, Y = 320, AllowsWeapons = false },
                      new ShipState { ShipId = "cut2", ShipName = "Rental", DeckAreaResRef = "cutter2", AreaResRef = "ocean_01", X = 320, Y = 320, DefinitionId = CutterRentalFleet.DefinitionId } })
@@ -1278,10 +1287,10 @@ static class ChartZoomChecks
                     Equals(values[$"tac_m{markers.Length - 2}_selected"], true), "Zoom preserves selected-target highlighting and own-ship foreground priority.");
                 var lines = TacticalChartProjection.WeaponLines(transformed, 640);
                 check(Near(lines[^1].From, viewport.Project(own.X, own.Y)) && Near(lines[^1].To, viewport.Project(target.X, target.Y)) &&
-                    Near((float)Math.Sqrt(TacticalChartProjection.DistanceSquared(lines[0].From, lines[^1].From)), 10 * zoom),
+                    Near((float)Math.Sqrt(TacticalChartProjection.DistanceSquared(lines[0].From, lines[^1].From)), 8 * zoom),
                     "Tactical maximum range and selected bearing share the camera scale.");
-                check(Near(lines[TacticalChartProjection.RangeSegments].To, viewport.Project(own.X + 10 / MathF.Sqrt(2), own.Y + 10 / MathF.Sqrt(2))),
-                    "Cannon port-sector boundary scales from its unchanged combat heading and range.");
+                check(Near(lines[TacticalChartProjection.RangeSegments].To, viewport.Project(own.X + 8 / MathF.Sqrt(2), own.Y + 8 / MathF.Sqrt(2))),
+                    "Catapult port-sector boundary scales from its unchanged combat heading and range.");
             }
             if (zoom > 1)
             {

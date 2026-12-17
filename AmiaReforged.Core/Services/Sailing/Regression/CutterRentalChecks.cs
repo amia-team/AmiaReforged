@@ -111,7 +111,7 @@ static class CutterRentalChecks
             check(a.ShipId != b.ShipId && a.DeckAreaResRef != b.DeckAreaResRef && a.MaximumHull == 75 && b.CargoCapacity == 60 &&
                 a.WeaponResRef == "" && !a.AllowsWeapons && !b.AllowsWeapons, "Every slot has its own canonical unarmed ship and interior.");
             check(fleet.Sea.ShipId == "Sea Sprite" && fleet.Sea.RentalPoolId == null && fleet.Sea.Rental == null &&
-                fleet.Sea.WeaponResRef == "ship_cannon" && fleet.Sea.MaximumHull == 100 && fleet.Sea.DeckAreaResRef == "sea_sprite_d2",
+                fleet.Sea.WeaponResRef == "ship_catapult" && fleet.Sea.MaximumHull == 100 && fleet.Sea.DeckAreaResRef == "sea_sprite_d2",
                 "Sea Sprite stays an ordinary configured ship with its original equipment and interior.");
             check(!ShipRentalService.Available(fleet.Sea, "southport") && ShipAccessService.MayCommand(fleet.Sea, "anyone") &&
                 !ShipAccessService.MayBoard(a, "anyone"), "Communal access remains separate from protected cutter availability.");
@@ -142,14 +142,14 @@ static class CutterRentalChecks
             a.HelmsmanPCKey = "captain-A"; b.HelmsmanPCKey = "captain-B"; a.Underway = b.Underway = true;
             a.X = 91; b.X = 94; a.Y = b.Y = 100;
             var playerHit = await fleet.Combat.TryAttack(a, b, null!);
-            a.WeaponResRef = "ship_heavy_cannon";
+            a.WeaponResRef = "ship_ballista";
             var npcHit = await fleet.Combat.TryNpcAttack(a, b);
             check(playerHit.HasNoWeapons && npcHit.HasNoWeapons && !playerHit.Success && b.Hull == 75 &&
-                fleet.Combat.GetCooldownRemaining(a) == TimeSpan.Zero && !fleet.Combat.TryEquipWeapon(a, "ship_cannon") && fleet.Combat.GetWeapon(a).Damage == 0,
+                fleet.Combat.GetCooldownRemaining(a) == TimeSpan.Zero && !fleet.Combat.TryEquipWeapon(a, "ship_catapult") && fleet.Combat.GetWeapon(a).Damage == 0,
                 "Both domain attack entry points and equipment reject an unarmed cutter, even with forged weapon data.");
             var malformedCutter = new ShipState { ShipName = "Malformed Cutter", DeckAreaResRef = "test_malformed", AreaResRef = "ocean_01",
-                DefinitionId = "Cutter", WeaponResRef = "ship_cannon" };
-            check((await fleet.Combat.TryAttack(malformedCutter, b, null!)).HasNoWeapons && !fleet.Combat.TryEquipWeapon(malformedCutter, "ship_cannon"),
+                DefinitionId = "Cutter", WeaponResRef = "ship_catapult" };
+            check((await fleet.Combat.TryAttack(malformedCutter, b, null!)).HasNoWeapons && !fleet.Combat.TryEquipWeapon(malformedCutter, "ship_catapult"),
                 "The Cutter definition itself also blocks weapon attacks/equipment on malformed external state.");
             var encounter = new ShipEncounterService(); encounter.CheckEncounters([a, b, fleet.Sea]);
             check(encounter.IsInEncounter(a, b) && !encounter.IsInEncounter(a, fleet.Sea), "Active cutters create independent encounters; stored Sea Sprite stays excluded.");
@@ -189,7 +189,7 @@ static class CutterRentalChecks
                 check(reboot.Ledger.Ready && reboot.Cutters.All(s => !s.IsStored && s.Rental?.Status == ShipRentalStatus.Active && !s.AllowsWeapons && s.WeaponResRef == "") &&
                     reboot.Cutters[0].Cargo.Single().Quantity == 60 && reboot.Cutters[1].Cargo.Count == 0 && reboot.Cutters.All(s => s.HelmsmanPCKey == null && !s.Underway),
                     "Restart restores two isolated active rentals/cargo without replaying payments, arming cutters or restoring stale helm owners.");
-                check(reboot.Sea.RentalPoolId == null && reboot.Sea.WeaponResRef == "ship_cannon" && wa.Calls == 2 && wb.Calls == 1,
+                check(reboot.Sea.RentalPoolId == null && reboot.Sea.WeaponResRef == "ship_catapult" && wa.Calls == 2 && wb.Calls == 1,
                     "Cutter restoration leaves ordinary Sea Sprite and each payer's charge history unchanged.");
             }
             var snapshot = ShipSnapshotCodec.Capture(a); var payload = JsonSerializer.Deserialize<ShipSnapshotPayload>(snapshot.SnapshotJson!)!;
