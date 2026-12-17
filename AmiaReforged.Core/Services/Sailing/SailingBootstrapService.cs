@@ -62,7 +62,7 @@ new(
     0f,
     Heading.East,
     ShipType.Player,
-    140),
+    140) { InitialStoredPortId = "southport" },
 
 new(
     "Stormrunner",
@@ -78,7 +78,7 @@ new(
     0f,
     Heading.East,
     ShipType.Player,
-    90),
+    90) { InitialStoredPortId = "southport" },
 
     };
 

@@ -28,15 +28,16 @@ public sealed class OceanContactService
         Id="pirate_001",
         Name="Black Fang",
         Type=EncounterType.Pirate,
-        AreaResRef="ocean_002",
-        X=120f,
-        Y=100f,
+        // Open water in the middle of the map, far from Southport (90,100) and Driftwood (120,90).
+        AreaResRef="ocean_01",
+        X=320f,
+        Y=320f,
         ShipTag="pirate_black_fang",
         ShipResRef="pirate_brig"
     };
 
     public static bool ShouldRestore(ShipState npc) =>
-        PirateEncountersEnabled || npc.ShipType != ShipType.Pirate;
+        (PirateEncountersEnabled || npc.ShipType != ShipType.Pirate) && !SailingAreaService.IsRetired(npc.AreaResRef);
 
     public IEnumerable<OceanContact> GetContacts(
         string areaResRef)

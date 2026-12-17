@@ -22,6 +22,10 @@ public class SailingAreaService
     private static readonly Logger Log =
         LogManager.GetCurrentClassLogger();
 
+    // Areas that are switched off. A player ship last saved in one of them returns to port at startup.
+    public static bool IsRetired(string? areaResRef) =>
+        areaResRef?.ToLowerInvariant() is "ocean_002" or "ocean_003" or "ocean_004" or "ocean_005";
+
     public SailingAreaService()
     {
         RegisterSailingAreas();
@@ -47,6 +51,8 @@ public class SailingAreaService
             MinY = AreaMinY,
             MaxY = AreaMaxY,
 
+            // OFF: no neighbouring areas, so every edge of ocean_01 is the edge of the map.
+/*
             NorthAreaResRef = "ocean_005",
             SouthAreaResRef = "ocean_004",
             EastAreaResRef = "ocean_002",
@@ -71,8 +77,11 @@ public class SailingAreaService
             "ocean_01",
                 0.0f,
                  80.0f),
+*/
         };
 
+        // OFF: only ocean_01 is used. See SAILING_RULES.md before turning these back on.
+/*
         SailingArea ocean02 = new()
         {
             AreaResRef = "ocean_002",
@@ -144,11 +153,12 @@ SouthEntry = CreateLocation(
     80.0f,
     0.0f),
         };
-
+*/
         _sailingAreas[
             ocean01.AreaResRef] =
             ocean01;
 
+/*
         _sailingAreas[
             ocean02.AreaResRef] =
             ocean02;
@@ -164,6 +174,7 @@ SouthEntry = CreateLocation(
         _sailingAreas[
             ocean05.AreaResRef] =
             ocean05;
+*/
 
         //Log.Info(
             //"Sailing areas registered: " +

@@ -7,10 +7,8 @@ namespace AmiaReforged.Core.Services.Sailing;
 [ServiceBinding(typeof(ShipMovementService))]
 public sealed class ShipMovementService(SailingAreaService areas, ShipObstacleService obstacles)
 {
-    public bool TryMove(ShipState ship, float distance)
+    private static (float X, float Y) NextPosition(ShipState ship, float distance)
     {
-        if (!ship.IsActiveWorld || ship.IsDisabled || !float.IsFinite(distance) ||
-            !areas.TryGetArea(ship.AreaResRef, out SailingArea? area) || area == null) return false;
         // Preserve the existing per-axis policy: diagonal distance is sqrt(2) times cardinal distance.
         var delta = ship.Heading switch
         {
@@ -19,10 +17,32 @@ public sealed class ShipMovementService(SailingAreaService areas, ShipObstacleSe
             Heading.South => (0f, -distance), Heading.SouthWest => (-distance, -distance),
             Heading.West => (-distance, 0f), Heading.NorthWest => (-distance, distance), _ => (0f, 0f)
         };
-        float x = ship.X + delta.Item1, y = ship.Y + delta.Item2, z = ship.Z;
+        return (ship.X + delta.Item1, ship.Y + delta.Item2);
+    }
+    private static string? ExitDirection(SailingArea area, float x, float y) =>
+        x > area.MaxX ? "East" : x < area.MinX ? "West" : y > area.MaxY ? "North" : y < area.MinY ? "South" : null;
+
+    /// <summary>The next step would leave the map: there is no connected sailing area on that side.</summary>
+    public bool IsAtMapEdge(ShipState ship, float distance)
+    {
+        if (!areas.TryGetArea(ship.AreaResRef, out SailingArea? area) || area == null) return false;
+        var (x, y) = NextPosition(ship, distance);
+        string? neighbour = ExitDirection(area, x, y) switch
+        {
+            "East" => area.EastAreaResRef, "West" => area.WestAreaResRef,
+            "North" => area.NorthAreaResRef, "South" => area.SouthAreaResRef, _ => ship.AreaResRef
+        };
+        return neighbour == null;
+    }
+
+    public bool TryMove(ShipState ship, float distance)
+    {
+        if (!ship.IsActiveWorld || ship.IsDisabled || !float.IsFinite(distance) ||
+            !areas.TryGetArea(ship.AreaResRef, out SailingArea? area) || area == null) return false;
+        var (x, y) = NextPosition(ship, distance);
+        float z = ship.Z;
         string nextArea = ship.AreaResRef;
-        string? direction = x > area.MaxX ? "East" : x < area.MinX ? "West" :
-            y > area.MaxY ? "North" : y < area.MinY ? "South" : null;
+        string? direction = ExitDirection(area, x, y);
         if (direction != null)
         {
             string? destination = direction switch

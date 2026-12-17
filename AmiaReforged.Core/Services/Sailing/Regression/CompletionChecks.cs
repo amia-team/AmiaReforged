@@ -174,11 +174,11 @@ static class CompletionChecks
         OceanContactService contacts = new();
         if (!OceanContactService.PirateEncountersEnabled)
         {
-            check(!contacts.GetContacts("ocean_002").Any(), "Disabled pirate encounters configure no pirate contact.");
+            check(!contacts.GetContacts("ocean_01").Any(), "Disabled pirate encounters configure no pirate contact.");
             contacts.RegisterContact(OceanContactService.CreateBlackFang());
         }
-        OceanContact pirateContact = contacts.GetContacts("ocean_002").Single(c => c.Id == "pirate_001");
-        ShipState contactObserver = Ship("observer"); contactObserver.AreaResRef = "ocean_002";
+        OceanContact pirateContact = contacts.GetContacts("ocean_01").Single(c => c.Id == "pirate_001");
+        ShipState contactObserver = Ship("observer"); contactObserver.AreaResRef = "ocean_01";
         contactObserver.X = pirateContact.X; contactObserver.Y = pirateContact.Y;
         check(contacts.GetVisibleContacts(contactObserver).Contains(pirateContact),
             "The existing configured pirate contact is active and discoverable.");
@@ -188,8 +188,12 @@ static class CompletionChecks
         check(OceanContactService.ShouldRestore(configuredPirate) == OceanContactService.PirateEncountersEnabled &&
             OceanContactService.ShouldRestore(new ShipState { ShipId = "m", ShipName = "m", DeckAreaResRef = "deck", AreaResRef = "ocean_01", ShipType = ShipType.Merchant }),
             "The pirate switch also governs saved pirates, and never blocks merchants.");
+        check(new IslandService().GetIslands().All(i => MathF.Abs(i.OceanX - pirateContact.X) > 150 && MathF.Abs(i.OceanY - pirateContact.Y) > 150) &&
+            new ShipObstacleService().CanMoveTo("ocean_01", pirateContact.X, pirateContact.Y), "Black Fang waits in open water, far from every port.");
+        check(!OceanContactService.ShouldRestore(new ShipState { ShipId = "m", ShipName = "m", DeckAreaResRef = "deck", AreaResRef = "ocean_002", ShipType = ShipType.Merchant }),
+            "An NPC ship saved in an unused ocean is not restored.");
         contacts.ReconcileRestoredShips([configuredPirate]);
-        check(!contacts.GetContacts("ocean_002").Any(c => c.Id == pirateContact.Id),
+        check(!contacts.GetContacts("ocean_01").Any(c => c.Id == pirateContact.Id),
             "Restart does not duplicate a configured pirate already present in the restored fleet.");
         NativeShipCastBook casts = new();
         ShipState source = Ship("caster"), first = Ship("first"), second = Ship("second");
