@@ -455,7 +455,7 @@ public class HelmService : IDisposable
         float distance =
             MathF.Sqrt(dx * dx + dy * dy);
 
-        if (distance <= island.DockRadius && !string.IsNullOrWhiteSpace(island.ShipyardTag))
+        if (distance <= island.DockRadius && ShipPortService.AcceptsStorage(ship, island))
         {
             ship.CanDock = true;
             ship.NearbyIslandId = island.Id;
@@ -1516,6 +1516,8 @@ public class HelmService : IDisposable
                 if (saved.ShipId == null || _registry.GetShip(saved.ShipId) != null) continue;
                 ShipState? npc = ShipSnapshotCodec.CreateRestoredNpc(saved);
                 if (npc == null) { Log.Warn("Saved dynamic ship {0} has no valid reconstructable NPC definition.", saved.ShipId); continue; }
+                if (!OceanContactService.ShouldRestore(npc))
+                { Log.Info("Pirate encounters are disabled; saved ship {0} was not restored and its record was left untouched.", saved.ShipId); continue; }
                 try { _registry.Register(npc); }
                 catch (Exception ex) { Log.Error(ex, "Saved NPC registration failed for {0}.", saved.ShipId); }
             }

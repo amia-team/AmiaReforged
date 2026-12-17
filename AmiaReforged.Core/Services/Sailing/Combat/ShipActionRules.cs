@@ -29,12 +29,13 @@ public static class ShipActionRules
 
     public static double HeadingDegrees(Heading heading) => ((90 - (int)heading * 45) + 360) % 360;
 
+    // Atan2 returns [-180,180] and C# % keeps the sign, so add a full turn after the
+    // remainder. Without it, south and southeast headings produce negative angles.
     private static double FiringAngle(ShipState actor, ShipState target) =>
-        (Math.Atan2(target.Y - actor.Y, target.X - actor.X) * 180 / Math.PI -
-            HeadingDegrees(actor.Heading) + 360) % 360;
+        ((Math.Atan2(target.Y - actor.Y, target.X - actor.X) * 180 / Math.PI -
+            HeadingDegrees(actor.Heading)) % 360 + 360) % 360;
 
-    public static double RelativeBearingDegrees(ShipState actor, ShipState target) =>
-        (FiringAngle(actor, target) + 360) % 360;
+    public static double RelativeBearingDegrees(ShipState actor, ShipState target) => FiringAngle(actor, target);
 
     // Counterclockwise from the bow in world coordinates. Preserve the original
     // Port/Starboard quarter sectors, including their shared 180-degree boundary.
@@ -52,24 +53,14 @@ public static class ShipActionRules
         WeaponArc.Broadside => BroadsideSectors, _ => []
     };
 
-    /// <summary>Effective drawable sectors, preserving the legacy signed-remainder rule.
-    /// Atan2 returns [-180,180]. For south/southeast headings the old combat angle
-    /// can be negative: Forward accepts it, while the other arcs reject it.</summary>
-    public static FiringSector[] FiringSectors(WeaponArc arc, Heading heading)
-    {
-        double degrees = HeadingDegrees(heading);
-        double positiveEnd = degrees > 180 ? 540 - degrees : 360;
-        if (arc == WeaponArc.Forward) return [new(Math.Min(315, positiveEnd), 405, "BOW")];
-        return FiringSectors(arc).ToArray().Where(s => s.Start <= positiveEnd)
-            .Select(s => s with { End = Math.Min(s.End, positiveEnd) }).ToArray();
-    }
+    /// <summary>Drawable sectors. They are relative to the bow, so every heading uses
+    /// the same sectors and the chart always matches <see cref="InFiringArc"/>.</summary>
+    public static FiringSector[] FiringSectors(WeaponArc arc, Heading heading) => FiringSectors(arc).ToArray();
 
     public static bool InFiringArc(ShipState actor, ShipState target, ShipWeapon weapon)
     {
         double angle = FiringAngle(actor, target);
         const double epsilon = 0.00001;
-        // Preserve the existing Forward comparison (angle <= 45), including negative values.
-        if (weapon.Arc == WeaponArc.Forward && angle < 0) return true;
         foreach (var sector in FiringSectors(weapon.Arc))
             if ((angle >= sector.Start - epsilon && angle <= sector.End + epsilon) ||
                 (sector.End > 360 && angle + 360 >= sector.Start - epsilon && angle + 360 <= sector.End + epsilon)) return true;
