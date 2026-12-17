@@ -803,10 +803,34 @@ public class PhysicalShipService : IDisposable
                     if (ship.Value.Count == 0) _aboardPlayers.Remove(ship.Key);
                 }
             }
+        RecoverUntrackedInteriorPlayers(players.Values);
+    }
+
+    // Location is the rule: a player standing in a ship interior but missing from membership (typically after a
+    // reconnect, when the area was not loaded yet at OnClientEnter) is re-added. Retries are throttled per player
+    // so a refused recovery does not log every tick.
+    private readonly Dictionary<string, (string Area, DateTime At)> _membershipRecoveryAttempts = new(StringComparer.Ordinal);
+    private static readonly TimeSpan MembershipRecoveryRetry = TimeSpan.FromSeconds(30);
+
+    private void RecoverUntrackedInteriorPlayers(IEnumerable<NwPlayer> players)
+    {
+        DateTime now = DateTime.UtcNow;
+        foreach (NwPlayer player in players)
+        {
+            if (!player.IsValid || IsTransferPending(player.PlayerName) || GetShipForPlayer(player.PlayerName) != null ||
+                player.ControlledCreature is not { IsValid: true, Area: { } area } ||
+                !_physicalShips.Values.Any(p => IsInInterior(p.ShipName, area)))
+            { _membershipRecoveryAttempts.Remove(player.PlayerName); continue; }
+            if (_membershipRecoveryAttempts.TryGetValue(player.PlayerName, out var last) &&
+                last.Area == area.ResRef && now - last.At < MembershipRecoveryRetry) continue;
+            _membershipRecoveryAttempts[player.PlayerName] = (area.ResRef, now);
+            if (RecoverPlayerMembership(player)) _membershipRecoveryAttempts.Remove(player.PlayerName);
+        }
     }
 
     private void HandleClientLeave(ModuleEvents.OnClientLeave evt)
     {
+        _membershipRecoveryAttempts.Remove(evt.Player.PlayerName);
         string? ship = GetShipForPlayer(evt.Player.PlayerName);
         if (ship != null) RemovePlayerAboard(ship, evt.Player);
     }
