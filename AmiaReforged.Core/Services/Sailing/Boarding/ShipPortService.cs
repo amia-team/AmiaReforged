@@ -117,13 +117,19 @@ public sealed class ShipPortService : IDisposable
         return await RecoverStoredPlayerAsync(ship, player);
     }
 
+    /// <summary>The island has a shipyard, and the ship could be retrieved from it again.
+    /// Rental agreements are only listed at their own port, so a cutter stored elsewhere would be stranded.</summary>
+    public static bool AcceptsStorage(ShipState ship, IslandLocation island) =>
+        !string.IsNullOrWhiteSpace(island.ShipyardTag) &&
+        (!CutterRentalFleet.IsCutter(ship) || (ship.Rental?.PortId ?? ship.RentalPoolId ?? "southport") == island.Id);
+
     public async Task<bool> DockAsync(ShipState ship, NwPlayer player)
     {
         if ((access != null && !access.CanCommand(ship, player)) || !registry.IsCurrent(ship) || !ship.IsActiveWorld || ship.IsDisabled || ship.IsEconomyBusy ||
             ship.HelmsmanPCKey != player.PlayerName || !physical.IsPlayerPresent(ship.ShipName, player)) return false;
         IslandLocation? island = islands.GetNearestIsland(ship);
         if (island == null || MathF.Sqrt(MathF.Pow(ship.X - island.OceanX, 2) + MathF.Pow(ship.Y - island.OceanY, 2)) > island.DockRadius ||
-            string.IsNullOrWhiteSpace(island.ShipyardTag)) return false;
+            !AcceptsStorage(ship, island)) return false;
         NwArea? landing = NwModule.Instance.Areas.FirstOrDefault(a => a.ResRef == island.LandingArea);
         if (landing == null || !landing.IsValid ||
             !NwObject.FindObjectsWithTag<NwPlaceable>(island.ShipyardTag).Any(p => p.IsValid &&

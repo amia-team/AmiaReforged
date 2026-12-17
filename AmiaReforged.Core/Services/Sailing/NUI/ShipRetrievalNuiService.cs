@@ -158,7 +158,7 @@ public sealed class ShipRetrievalNuiService : IDisposable
 
     private static NuiWindow CreateWindow(NuiColumn root) => new(new NuiGroup
     { Element = root, Width = ContentWidth, Height = root.Height, Border = false, Scrollbars = NuiScrollbars.None, Margin = 0, Padding = 0 },
-        "Southport Dockyard") { Geometry = new NuiRect(-1, -1, WindowWidth, root.Height!.Value + WindowChrome), Closable = true, Resizable = false };
+        "Dockyard") { Geometry = new NuiRect(-1, -1, WindowWidth, root.Height!.Value + WindowChrome), Closable = true, Resizable = false };
     private NuiColumn CreateLayout(string port, DockyardSelectionState state)
     {
         var root = new NuiColumn { Width = ContentWidth, Margin = 0, Padding = 0 };
