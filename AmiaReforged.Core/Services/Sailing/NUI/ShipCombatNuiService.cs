@@ -36,6 +36,7 @@ public sealed class ShipCombatNuiService : IDisposable
 
     private readonly NuiBind<int> _targetCount =
     new("combat_target_count");
+    private readonly NuiBind<string> _targetAction = new("combat_target_action");
 
     private readonly NuiBind<string> _hullBind =
         new("combat_hull");
@@ -259,7 +260,7 @@ public sealed class ShipCombatNuiService : IDisposable
         Width = 200f
     },
     new(
-        new NuiButton("SELECT")
+        new NuiButton(_targetAction)
         {
             Id = "btn_combat_target", Enabled = _targetEnabled
         })
@@ -463,6 +464,8 @@ public sealed class ShipCombatNuiService : IDisposable
         _tokens[player.PlayerName] =
             token;
         token.SetBindValues(_targetEnabled, _selection.Rows(player.PlayerName).Select(nearbyShips.Contains));
+        ShipState? actionTarget = GetSelectedTarget(player);
+        token.SetBindValues(_targetAction, _selection.Rows(player.PlayerName).Select(s => s == actionTarget ? "CLEAR" : "SELECT").ToList());
         token.SetBindValue(
             _targetCount,
             _selection.Rows(player.PlayerName).Count);
@@ -667,7 +670,7 @@ public sealed class ShipCombatNuiService : IDisposable
     {
         string? sourceName = _physicalShipService.GetShipForPlayer(player.PlayerName);
         ShipState? source = sourceName == null ? null : _helmService.GetShip(sourceName);
-        if (source != null) _selection.Select(player.PlayerName, source, index, _shipEncounterService.GetNearbyShips(source));
+        if (source != null) _selection.Toggle(player.PlayerName, source, index, _shipEncounterService.GetNearbyShips(source));
         RefreshCombatWindow(player);
     }
 
@@ -824,6 +827,8 @@ public sealed class ShipCombatNuiService : IDisposable
         NuiWindowToken token = _tokens[player.PlayerName];
 
         token.SetBindValues(_targetEnabled, _selection.Rows(player.PlayerName).Select(nearbyShips.Contains));
+        ShipState? actionTarget = GetSelectedTarget(player);
+        token.SetBindValues(_targetAction, _selection.Rows(player.PlayerName).Select(s => s == actionTarget ? "CLEAR" : "SELECT").ToList());
         token.SetBindValue(
             _targetCount,
             _selection.Rows(player.PlayerName).Count);

@@ -33,6 +33,22 @@ public sealed class ShipTargetSelection
         return true;
     }
 
+    /// <summary>Clicking the targeted row again clears the target; any other row selects as before.</summary>
+    public bool Toggle(string player, ShipState source, int row, IEnumerable<ShipState> eligible)
+    {
+        if (_views.TryGetValue(player, out View? view) && ReferenceEquals(view.Source, source) &&
+            row >= 0 && row < view.Rows.Length && view.Selected != null && ReferenceEquals(view.Rows[row], view.Selected))
+            return Deselect(player, source);
+        return Select(player, source, row, eligible);
+    }
+
+    public bool Deselect(string player, ShipState source)
+    {
+        if (!_views.TryGetValue(player, out View? view) || !ReferenceEquals(view.Source, source) || view.Selected == null) return false;
+        view.Selected = null;
+        return true;
+    }
+
     public ShipState? GetSelected(string player, ShipState source, IEnumerable<ShipState> eligible)
     {
         if (!_views.TryGetValue(player, out View? view) || !ReferenceEquals(view.Source, source)) return null;

@@ -43,6 +43,7 @@ public partial class SailingNuiService : IDisposable
     private readonly NuiBind<string> _targetNames = new("sailing_target_names");
     private readonly NuiBind<bool> _targetEnabled = new("sailing_target_enabled");
     private readonly NuiBind<int> _targetCount = new("sailing_target_count");
+    private readonly NuiBind<string> _targetAction = new("sailing_target_action");
 
     public bool OwnsEvent(Anvil.API.Events.ModuleEvents.OnNuiEvent evt) =>
         _tokens.TryGetValue(evt.Player.PlayerName, out NuiWindowToken token) && token.Token == evt.Token.Token;
@@ -51,7 +52,7 @@ public partial class SailingNuiService : IDisposable
         _selection.GetSelected(player.PlayerName, source, _shipEncounterService.GetNearbyShips(source));
 
     public void SelectTarget(NwPlayer player, ShipState source, int row) =>
-        _selection.Select(player.PlayerName, source, row, _shipEncounterService.GetNearbyShips(source));
+        _selection.Toggle(player.PlayerName, source, row, _shipEncounterService.GetNearbyShips(source));
 
     // ---------------------------------------------------------------------
     // Binds
@@ -366,7 +367,7 @@ public partial class SailingNuiService : IDisposable
         var targetName = InfoLabel(_targetNames, 44); targetName.Width = 208;
         panel.Children.Add(new NuiList([
             SailingNuiLayout.Cell(targetName, 208),
-            SailingNuiLayout.Cell(new NuiButton("SELECT") { Id = "sailing_target_select", Enabled = _targetEnabled,
+            SailingNuiLayout.Cell(new NuiButton(_targetAction) { Id = "sailing_target_select", Enabled = _targetEnabled,
                 Width = 74, Height = 36, Margin = 0, Padding = 2 }, 74)
         ], _targetCount) { Id = "sailing_target_list", Width = NauticalChartGeometry.SidebarContentWidth, Height = 96,
             RowHeight = 44, Border = false, Margin = 0, Padding = 0, Scrollbars = NuiScrollbars.Y });
@@ -629,6 +630,7 @@ public partial class SailingNuiService : IDisposable
         token.SetBindValue(_dockEnabledBind, ship.IsActiveWorld && !ship.IsDisabled && ship.CanDock);
         token.SetBindValues(_targetNames, _selection.Rows(player.PlayerName).Select(s => nearby.Contains(s) ? s.ShipName : $"{s.ShipName} (departed)").ToList());
         token.SetBindValues(_targetEnabled, _selection.Rows(player.PlayerName).Select(nearby.Contains));
+        token.SetBindValues(_targetAction, _selection.Rows(player.PlayerName).Select(s => s == selected ? "CLEAR" : "SELECT").ToList());
         token.SetBindValue(_targetCount, _selection.Rows(player.PlayerName).Count);
         token.SetBindValue(_statusBind, ship.IsDisabled ? "Status: DISABLED" :
             nearby.Count > 0 ? "Status: ENCOUNTER" : ship.Underway ? "Status: UNDERWAY" : "Status: STOPPED");

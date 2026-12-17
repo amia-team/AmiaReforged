@@ -111,6 +111,13 @@ static class Regression
         Check(sailing.GetSelected("p", a, [b, c]) == c && sailing.GetSelected("other", a, [b, c]) == b,
             "Players sharing a ship have independent selection.");
         Check(sailing.GetSelected("p", d, [b, c]) == null, "Ship changes invalidate old selection.");
+        Check(sailing.Toggle("p", a, 1, [b, c]) && sailing.GetSelected("p", a, [b, c]) == null,
+            "Clicking the targeted row again clears the target.");
+        Check(sailing.Toggle("p", a, 0, [b, c]) && sailing.GetSelected("p", a, [b, c]) == b &&
+              sailing.Toggle("p", a, 1, [b, c]) && sailing.GetSelected("p", a, [b, c]) == c,
+            "After clearing, rows select normally and switch targets.");
+        Check(sailing.Deselect("p", a) && !sailing.Deselect("p", a) && sailing.GetSelected("p", a, [b, c]) == null,
+            "Deselect clears once and leaves no target.");
 
         combat.Refresh("p", a, [c, d]);
         Check(!combat.Select("p", a, 0, [c, d]), "Delayed row index remains bound to departed B after refresh.");
