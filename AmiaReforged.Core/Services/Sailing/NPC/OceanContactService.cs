@@ -12,23 +12,31 @@ public sealed class OceanContactService
     public const float AttackRange = 10.0f;
     public const float BoardRange = 5.0f;
 
+    // TEMPORARILY OFF: set to true to bring pirate encounters back. While off, the
+    // configured pirate contact is not added and saved pirate ships are not restored;
+    // their save files are left untouched. See SAILING_RULES.md.
+    public static readonly bool PirateEncountersEnabled = false;
+
     private readonly List<OceanContact> contacts =
-    [
-        // Activate the existing Black Fang definition. Its representation is
-        // optional; the configured ocean/contact position already belongs to
-        // the sailing world, so pirate combat also works with an abstract ship.
-        new OceanContact
-        {
-            Id="pirate_001",
-            Name="Black Fang",
-            Type=EncounterType.Pirate,
-            AreaResRef="ocean_002",
-            X=120f,
-            Y=100f,
-           ShipTag="pirate_black_fang",
-           ShipResRef="pirate_brig"
-         }
-    ];
+        PirateEncountersEnabled ? [CreateBlackFang()] : [];
+
+    // The existing Black Fang definition. Its representation is
+    // optional; the configured ocean/contact position already belongs to
+    // the sailing world, so pirate combat also works with an abstract ship.
+    public static OceanContact CreateBlackFang() => new()
+    {
+        Id="pirate_001",
+        Name="Black Fang",
+        Type=EncounterType.Pirate,
+        AreaResRef="ocean_002",
+        X=120f,
+        Y=100f,
+        ShipTag="pirate_black_fang",
+        ShipResRef="pirate_brig"
+    };
+
+    public static bool ShouldRestore(ShipState npc) =>
+        PirateEncountersEnabled || npc.ShipType != ShipType.Pirate;
 
     public IEnumerable<OceanContact> GetContacts(
         string areaResRef)

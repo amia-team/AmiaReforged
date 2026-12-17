@@ -28,7 +28,10 @@ public sealed class IslandService
             LandingArea = "sea_islet1",
             LandingX = 24f,
             LandingY = 207f,
-            LandingZ = 0f
+            LandingZ = 0f,
+
+            // Docking needs one placeable with this tag in sea_islet1.
+            ShipyardTag = "driftwood_shipyard"
         },
 
         // -------------------------------------------------------------

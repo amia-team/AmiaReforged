@@ -957,9 +957,9 @@ static class TacticalChartChecks
                 {
                     double radians = (ShipActionRules.HeadingDegrees(heading) + relative) * Math.PI / 180;
                     var probe = Ship("probe", own.X + 10 * (float)Math.Cos(radians), own.Y + 10 * (float)Math.Sin(radians));
-                    double angle = (Math.Atan2(probe.Y - own.Y, probe.X - own.X) * 180 / Math.PI - ShipActionRules.HeadingDegrees(heading) + 360) % 360;
+                    double angle = ((Math.Atan2(probe.Y - own.Y, probe.X - own.X) * 180 / Math.PI - ShipActionRules.HeadingDegrees(heading)) % 360 + 360) % 360;
                     const double epsilon = .00001;
-                    bool oldRule = arc switch
+                    bool expectedRule = arc switch
                     {
                         WeaponArc.Forward => angle <= 45 + epsilon || angle >= 315 - epsilon,
                         WeaponArc.Aft => angle >= 135 - epsilon && angle <= 225 + epsilon,
@@ -968,13 +968,26 @@ static class TacticalChartChecks
                         WeaponArc.Broadside => angle >= 45 - epsilon && angle <= 135 + epsilon || angle >= 225 - epsilon && angle <= 315 + epsilon,
                         _ => false
                     };
-                    check(ShipActionRules.InFiringArc(own, probe, weapon) == oldRule, $"Legacy combat predicate: {heading}/{arc}, relative {relative}, raw {angle}.");
+                    check(ShipActionRules.InFiringArc(own, probe, weapon) == expectedRule, $"Normalized combat predicate: {heading}/{arc}, relative {relative}, raw {angle}.");
                     double normalized = ShipActionRules.RelativeBearingDegrees(own, probe);
                     bool drawn = ShipActionRules.FiringSectors(arc, heading).Any(s =>
                         normalized >= s.Start && normalized <= s.End || s.End > 360 && normalized + 360 >= s.Start && normalized + 360 <= s.End);
                     // Exact endpoints use the original epsilon and Atan2 seam; compare interiors here.
                     if (relative % 45 > .01 && relative % 45 < 44.99)
-                        check(drawn == oldRule, $"Drawn sector interior agrees with real firing rule: {heading}/{arc}/{relative}.");
+                        {
+                        check(drawn == expectedRule, $"Drawn sector interior agrees with real firing rule: {heading}/{arc}/{relative}.");
+                        // Independent of the angle formula above: the arc depends only on the bearing from the bow.
+                        bool byBearing = arc switch
+                        {
+                            WeaponArc.Forward => relative < 45 || relative > 315,
+                            WeaponArc.Aft => relative > 135 && relative < 225,
+                            WeaponArc.Port => relative > 90 && relative < 180,
+                            WeaponArc.Starboard => relative > 180 && relative < 270,
+                            WeaponArc.Broadside => relative > 45 && relative < 135 || relative > 225 && relative < 315,
+                            _ => false
+                        };
+                        check(ShipActionRules.InFiringArc(own, probe, weapon) == byBearing, $"Firing arcs are identical on every heading: {heading}/{arc}/{relative}.");
+                    }
                 }
                 var f = Capture(); f = f with { Tactical = f.Tactical! with { Weapon = weapon } };
                 var lines = TacticalChartProjection.WeaponLines(f, 640); int slot = TacticalChartProjection.RangeSegments;

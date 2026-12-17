@@ -324,8 +324,16 @@ static class MaritimeChecks
         string path = Path.Combine(corrupt.Directory, "economy", "maritime-v1.json"); await File.WriteAllTextAsync(path, "{broken"); await corrupt.Initialize();
         check(!corrupt.Ledger.Ready && await File.ReadAllTextAsync(path) == "{broken", "Invalid economic persistence disables transactions and preserves every original byte.");
         using var absent = new Fixture(); await absent.Initialize();
-        check(!ShipRentalService.Available(absent.Ship, "missing") && new IslandService().GetIslands().Single(i => i.Id == "driftwood_isle").ShipyardTag == null,
-            "Invalid rental ports fail eligibility; Driftwood shipyard resources are explicitly absent from current configuration.");
+        check(!ShipRentalService.Available(absent.Ship, "missing") && new IslandService().GetIslandByShipyardTag("driftwood_shipyard")?.Id == "driftwood_isle",
+            "Invalid rental ports fail eligibility; Driftwood has its own shipyard.");
+        var ports = new IslandService().GetIslands().ToDictionary(i => i.Id);
+        ShipState communal = new() { ShipId = "communal", ShipName = "communal", DeckAreaResRef = "deck", AreaResRef = "ocean_01" };
+        ShipState cutter = new() { ShipId = "cutter", ShipName = "cutter", DeckAreaResRef = "deck", AreaResRef = "ocean_01",
+            DefinitionId = CutterRentalFleet.DefinitionId, RentalPoolId = "southport" };
+        check(ports.Values.All(p => ShipPortService.AcceptsStorage(communal, p)), "Communal ships can dock at both ports.");
+        check(CutterRentalFleet.IsCutter(cutter) && ShipPortService.AcceptsStorage(cutter, ports["southport"]) &&
+            !ShipPortService.AcceptsStorage(cutter, ports["driftwood_isle"]),
+            "Rental cutters dock only where their agreement is listed, so they cannot be stranded at Driftwood.");
     }
     static async Task CrewChecks(Action<bool, string> check)
     {

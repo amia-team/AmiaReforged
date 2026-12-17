@@ -172,6 +172,11 @@ static class CompletionChecks
         try { ShipPersistenceOptions.ParseBackend("mistyped"); } catch (ArgumentException) { badOption = true; }
         check(badOption, "Unknown persistence configuration fails clearly.");
         OceanContactService contacts = new();
+        if (!OceanContactService.PirateEncountersEnabled)
+        {
+            check(!contacts.GetContacts("ocean_002").Any(), "Disabled pirate encounters configure no pirate contact.");
+            contacts.RegisterContact(OceanContactService.CreateBlackFang());
+        }
         OceanContact pirateContact = contacts.GetContacts("ocean_002").Single(c => c.Id == "pirate_001");
         ShipState contactObserver = Ship("observer"); contactObserver.AreaResRef = "ocean_002";
         contactObserver.X = pirateContact.X; contactObserver.Y = pirateContact.Y;
@@ -180,6 +185,9 @@ static class CompletionChecks
         ShipState configuredPirate = OceanContactShipFactory.Create(pirateContact)!;
         check(configuredPirate.ShipType == ShipType.Pirate && configuredPirate.SpritePrefix == "brig",
             "The existing brig contact converts to the intended pirate type and sprite.");
+        check(OceanContactService.ShouldRestore(configuredPirate) == OceanContactService.PirateEncountersEnabled &&
+            OceanContactService.ShouldRestore(new ShipState { ShipId = "m", ShipName = "m", DeckAreaResRef = "deck", AreaResRef = "ocean_01", ShipType = ShipType.Merchant }),
+            "The pirate switch also governs saved pirates, and never blocks merchants.");
         contacts.ReconcileRestoredShips([configuredPirate]);
         check(!contacts.GetContacts("ocean_002").Any(c => c.Id == pirateContact.Id),
             "Restart does not duplicate a configured pirate already present in the restored fleet.");
