@@ -36,6 +36,7 @@ public sealed class HostileBoardingEngine(ShipRegistryService registry, HostileB
     private readonly Dictionary<string, HostileBoardingVisit> _visits = new(StringComparer.Ordinal);
     private readonly HashSet<string> _operations = new(StringComparer.Ordinal);
     public bool HasVisit(string actor) => _visits.ContainsKey(actor);
+    public bool IsVisitFrom(string actor, string shipId) => _visits.TryGetValue(actor, out var visit) && visit.OriginId == shipId;
     public bool IsResolved(string actor) => _visits.TryGetValue(actor, out var visit) &&
         _sessions.TryGetValue(visit.TargetId, out var session) && session.Resolved;
     public bool IsShipEngaged(ShipState ship) => _sessions.TryGetValue(ship.ShipId, out var s) &&

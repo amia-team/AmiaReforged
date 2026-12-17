@@ -58,6 +58,8 @@ public sealed class HostileBoardingService : IHostileBoardingWorld, IDisposable
     public static string ActorKey(NwPlayer player) => MaritimeIdentity.Hash(MaritimeIdentity.Account(player) + ":" + player.BicFileName);
     private NwPlayer? Player(string actor) => _module?.Players.SingleOrDefault(p => p.IsValid && ActorKey(p) == actor);
     public bool IsShipEngaged(ShipState ship) => _engine.IsShipEngaged(ship);
+    public bool HasOnlineBoardersFrom(ShipState ship) => _module?.Players.Any(p => p.IsValid && p.LoginCreature is { IsValid: true } &&
+        _engine.IsVisitFrom(ActorKey(p), ship.ShipId)) == true;
     public HostileBoardingEligibility Eligibility(NwPlayer player, ShipState source, ShipState? target) =>
         _engine.Check(ActorKey(player), source, target);
 

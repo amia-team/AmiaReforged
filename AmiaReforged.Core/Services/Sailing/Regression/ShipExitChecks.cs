@@ -62,7 +62,7 @@ static class ShipExitChecks
                     !ShipDisembarkRules.DestinationAvailable(destination, 2, true, areas.ContainsArea) &&
                     !ShipDisembarkRules.DestinationAvailable(destination, 1, false, areas.ContainsArea),
                     "Missing/ambiguous area and non-walkable landing reject the same native preflight predicate.");
-                check(!ShipDisembarkRules.DestinationAvailable(destination with { AreaResRef = "ocean_002" }, 1, true, areas.ContainsArea),
+                check(!ShipDisembarkRules.DestinationAvailable(destination with { AreaResRef = "ocean_01" }, 1, true, areas.ContainsArea),
                     "Any registered ocean is forbidden as an individual exit destination.");
                 var aboard = new Dictionary<string, HashSet<string>> { [ship.ShipName] = ["captain", "passenger", "other-passenger"] };
                 setRole.Invoke(crew, [ship.ShipName, "captain", ShipCrewRole.Captain]);
@@ -168,7 +168,7 @@ static class ShipExitChecks
             "Equal-distance overlapping radii select ordinal port ID independently of enumeration order.");
         var nearer = Overlap("zeta-nearer", 91); var farther = Overlap("alpha-farther", 95);
         check(ShipDisembarkRules.Resolve(ship, [farther, nearer], areas.ContainsArea)?.PortId == "zeta-nearer", "Distance takes priority over port ID.");
-        alpha.LandingArea = "ocean_005";
+        alpha.LandingArea = "ocean_01";
         check(ShipDisembarkRules.Resolve(ship, [alpha], areas.ContainsArea) == null, "A misconfigured landfall in any ocean is rejected.");
         alpha.LandingArea = "cordor_west"; alpha.LandingX = float.PositiveInfinity;
         check(ShipDisembarkRules.Resolve(ship, [alpha], areas.ContainsArea) == null, "Invalid landfall coordinates have no fallback ocean exit.");

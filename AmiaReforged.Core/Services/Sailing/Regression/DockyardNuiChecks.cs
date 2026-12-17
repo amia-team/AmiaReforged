@@ -1174,12 +1174,13 @@ static class NauticalChartChecks
         manualShip.ApplyHullDamage(manualShip.Hull);
         check(Frame(manualShip, nav).Motion == "Movement: DISABLED" && Frame(manualShip, nav).Route.Length == 0,
             "Disabled hull state has an accurate movement readout and cannot produce an active visual route.");
-        var planned = new ShipRoutePlannerService(new SailingAreaService()).BuildRoute(ship.ShipName, "ocean_01", 90, 100, 0, "ocean_002", 100, 100, 0)!;
+        var planned = new ShipNavigationRoute { ShipName = ship.ShipName, Waypoints = [new() { AreaResRef = "ocean_01", X = 635, Y = 100 },
+            new() { AreaResRef = "ocean_002", X = 0, Y = 80 }, new() { AreaResRef = "ocean_002", X = 100, Y = 100, Description = "Final destination" }] };
         nav.SetRoute(ship, planned);
         var cross = Frame(ship, nav);
         check(cross.Route.Length == 1 && cross.Route[0] is { Area: "ocean_01", X: 635, Final: false } &&
             cross.Destination.Contains("ocean_002") && NauticalChartProjection.Segments(cross, 640).All(s => s.To.X < 640),
-            "A real cross-area planner route displays only the current ocean's boundary leg and the actual destination readout.");
+            "A cross-area route displays only the current ocean's boundary leg and the actual destination readout.");
         ship.AreaResRef = "ocean_002"; ship.X = 0; ship.Y = 80; nav.AdvanceWaypoint(ship);
         check(Frame(ship, nav).Route.Length == 2 && Frame(ship, nav).Route.All(p => p.Area == "ocean_002"),
             "After the engine changes area and navigation advances, only the new chart's entry/final legs are plotted.");
@@ -1239,7 +1240,7 @@ static class NauticalChartChecks
             var expected = new[] { "left_button", "ahead_button", "right_button", "astern_button", "stop_button", "dock_button", "hail_button",
                 "trade_button", "port_market_button", "attack_button", "hail_contact_button", "board_button", "accept_board_button", "reject_board_button",
                 "weapon_cannon_button", "weapon_ballista_button", "weapon_catapult_button", "weapon_heavy_cannon_button", "repair_button",
-                "test_navigation_button", "leave_button", "hostile_board_button", "chart_confirm", "chart_cancel" };
+                "leave_button", "hostile_board_button", "chart_confirm", "chart_cancel" };
             check(buttons.Order().SequenceEqual(expected.Order()) && side.Children.OfType<NuiLabel>().All(l => l.Height >= 28),
                 "Every existing Sailing command remains present, with readable labels and unchanged event identities.");
             var hostileButton = NauticalChartRecoveryChecks.Elements(side).OfType<NuiButton>().Single(b => b.Id == "hostile_board_button");

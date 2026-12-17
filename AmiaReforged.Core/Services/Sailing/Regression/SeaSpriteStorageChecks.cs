@@ -68,8 +68,8 @@ static class SeaSpriteStorageChecks
             {
                 check(SeaSprite.InitialStoredPortId == "southport" && fleet.Southport.ShipyardTag == "southport_shipyard" &&
                     fleet.Southport.LandingArea == "cordor_west", "Bootstrap storage and actual Southport retrieval configuration agree.");
-                check(Definitions.Where(d => d != SeaSprite).All(d => d.InitialStoredPortId == null),
-                    "Sea Sprite is the only starting ship with a stored default.");
+                check(Definitions.Length == 3 && Definitions.All(d => d.InitialStoredPortId == "southport"),
+                    "Every starting player ship is stored at Southport on a new server.");
                 ShipState sea = fleet.Helm.CreateShip(SeaSprite);
                 check(sea.ShipId == "Sea Sprite" && sea.DefinitionId == "Sea Sprite" && sea.IsInitializing && !sea.IsStored,
                     "Enabled persistence gates the canonical ship before any default is applied.");
@@ -249,6 +249,40 @@ static class SeaSpriteStorageChecks
                     !legacy.Storage.InitializeDefaultStorage(sea, saved, legacy.Southport) &&
                     !await legacy.Persistence.TrySaveInitialState(sea),
                     "A valid legacy active row is preserved rather than mistaken for a fresh Sea Sprite.");
+            }
+
+            EmptyShipTimer timer = new(); DateTime start = DateTime.UtcNow;
+            using (Fleet fleet = new(Options("empty-timer"), filesFactory))
+            {
+                ShipState sea = fleet.Helm.CreateShip(SeaSprite); sea.IsInitializing = false; sea.X = 300; sea.Y = 200; sea.Cargo.Add(new() { ItemId = "grain", Quantity = 3 });
+                bool Due(double minutes, bool occupied = false) => timer.IsDue(sea, occupied, start.AddMinutes(minutes));
+                check(!Due(0) && !Due(19.9) && Due(20), "An empty ship is due back in port after 20 minutes.");
+                check(!Due(21, occupied: true) && !Due(22) && !Due(41) && Due(42), "Anyone aboard restarts the full 20 minutes.");
+                check(fleet.Storage.ReturnToPort(sea, fleet.Islands.GetIslands()) && sea.StoredPortId == "southport" && sea.X == 90 && sea.Y == 100 &&
+                    sea.Cargo.Single().Quantity == 3 && fleet.Storage.GetStoredShips([sea], "southport").Single() == sea && !Due(100) && !Due(200),
+                    "It can be retrieved at Southport with its cargo, and a stored ship is never moved again.");
+                check(fleet.Storage.RetrieveShip(sea, "southport") && !Due(201) && !Due(220) && Due(221), "Retrieving it starts a fresh timer.");
+                sea.ShipType = ShipType.Merchant; check(!Due(400) && !Due(500), "Golden Gull and other NPC ships are not affected.");
+            }
+
+            // A ship last saved in an ocean area that is now switched off.
+            ShipPersistenceOptions retired = Options("retired-ocean");
+            using (Fleet before = new(retired, filesFactory))
+            {
+                ShipState sea = before.Helm.CreateShip(SeaSprite); sea.IsInitializing = false;
+                sea.AreaResRef = "ocean_002"; sea.X = 30; sea.Y = 80; sea.Hull = 64; sea.Cargo.Add(new() { ItemId = "grain", Quantity = 7 });
+                check(await before.Persistence.TrySaveState(sea), "A ship is saved in a now unused ocean.");
+            }
+            using (Fleet after = new(retired, filesFactory))
+            {
+                ShipState sea = after.Helm.CreateShip(SeaSprite); var saved = (await after.Persistence.LoadState(sea.ShipId))!;
+                check(SailingAreaService.IsRetired(saved.AreaResRef) && !SailingAreaService.IsRetired("ocean_01") && !SailingAreaService.IsRetired("unknown"),
+                    "Only the switched-off oceans are recognised; other bad positions still fail safely.");
+                check(ShipSnapshotCodec.TryRestore(sea, saved, out _) && after.Storage.ReturnToPort(sea, after.Islands.GetIslands()) &&
+                    sea.IsStored && sea.StoredPortId == "southport" && sea.AreaResRef == "ocean_01" && sea.X == 90 && sea.Y == 100 &&
+                    sea.Hull == 64 && sea.Cargo.Single().Quantity == 7, "It returns to Southport with its hull and cargo.");
+                sea.IsInitializing = false;
+                check(await after.Persistence.TrySaveState(sea) && (await after.Persistence.LoadState(sea.ShipId))!.AreaResRef == "ocean_01", "The corrected position is saved.");
             }
 
             using (Fleet disabled = new(new() { Backend = SailingPersistenceBackend.Disabled, DataDirectory = directory }, filesFactory))

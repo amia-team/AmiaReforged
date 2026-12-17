@@ -313,6 +313,19 @@ static class Regression
         pirate.Hull = 0;
         await ai.UpdatePirates([pirate, secondPirate]);
         Check(ai.GetState(pirate) == PirateCombatState.Disengage, "Disabled pirates stop combat.");
+        // Only ocean_01 is in use: every edge is the edge of the map.
+        Check(areas.GetAreas().Single().AreaResRef == "ocean_01" && !areas.GetNeighbors("ocean_01").Any(), "Only ocean_01 is configured, with no neighbouring areas.");
+        foreach (var edge in new[] { (Heading.East, 640f, 80f), (Heading.West, 0f, 80f), (Heading.North, 80f, 640f), (Heading.South, 80f, 0f), (Heading.NorthEast, 640f, 640f) })
+        {
+            ShipState edgeShip = Ship("edge", edge.Item2, edge.Item3); edgeShip.Heading = edge.Item1;
+            Check(movement.IsAtMapEdge(edgeShip, 1) && !movement.TryMove(edgeShip, 1) && edgeShip.AreaResRef == "ocean_01" &&
+                edgeShip.X == edge.Item2 && edgeShip.Y == edge.Item3, $"A ship cannot leave the map heading {edge.Item1}.");
+            edgeShip.Heading = (Heading)(((int)edge.Item1 + 4) % 8);
+            Check(!movement.IsAtMapEdge(edgeShip, 1) && movement.TryMove(edgeShip, 1), "A ship at the edge can turn back.");
+        }
+        Check(new ShipRoutePlannerService(areas).BuildRoute("edge", "ocean_01", 20, 20, 0, "ocean_002", 30, 80, 0) == null, "No route leads to an unused ocean.");
+        // OFF with the other ocean areas; restore together with them.
+/*
         foreach (var crossing in new[] { (Heading.East, "ocean_002", 640f, 80f, "West"),
             (Heading.West, "ocean_003", 0f, 80f, "East"), (Heading.North, "ocean_005", 80f, 640f, "South"),
             (Heading.South, "ocean_004", 80f, 0f, "North") })
@@ -335,6 +348,7 @@ static class Regression
         }
         Check(boundary.AreaResRef == "ocean_002" && !boundary.IsNavigating && MathF.Abs(boundary.X - 30) <= 1,
             "A planned multi-area route crosses the boundary and completes.");
+*/
         ShipState renamed = Ship("stable-id", 20, 20); renamed.ShipName = "Display name";
         navigation.SetRoute(renamed, new() { ShipName = renamed.ShipName, Waypoints = [new() { AreaResRef = "ocean_01", X = 25, Y = 20 }] });
         navigation.CancelNavigation(renamed);

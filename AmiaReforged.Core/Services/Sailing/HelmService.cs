@@ -587,10 +587,11 @@ public class HelmService : IDisposable
                     HandleNavigationCommand(ship, obj.ElementId);
                     break;
 
-                case "test_navigation_button":
-                    TestNavigation(
-                    shipName);
-                    break;
+                // OFF: sent the ship to ocean_002, which is no longer in use.
+                //case "test_navigation_button":
+                //    TestNavigation(
+                //    shipName);
+                //    break;
 
                 case "hail_contact_button":
                     HailOceanContact(shipName, obj.Player);
@@ -1517,7 +1518,7 @@ public class HelmService : IDisposable
                 ShipState? npc = ShipSnapshotCodec.CreateRestoredNpc(saved);
                 if (npc == null) { Log.Warn("Saved dynamic ship {0} has no valid reconstructable NPC definition.", saved.ShipId); continue; }
                 if (!OceanContactService.ShouldRestore(npc))
-                { Log.Info("Pirate encounters are disabled; saved ship {0} was not restored and its record was left untouched.", saved.ShipId); continue; }
+                { Log.Info("Saved ship {0} was not restored: pirate encounters are off, or it was saved in an unused ocean area. Its record was left untouched.", saved.ShipId); continue; }
                 try { _registry.Register(npc); }
                 catch (Exception ex) { Log.Error(ex, "Saved NPC registration failed for {0}.", saved.ShipId); }
             }
@@ -1582,14 +1583,21 @@ public class HelmService : IDisposable
             SavedShipState? saved = await _shipStatePersistenceService.LoadState(ship.ShipId, ship.ShipName);
             await NwTask.SwitchToMainThread();
             if (!_registry.IsCurrent(ship)) return;
-            bool initializedStorage = false;
+            bool initializedStorage = false, returnedToPort = false;
             if (saved != null)
             {
-                if (!_sailingAreaService.TryGetArea(saved.AreaResRef, out SailingArea? area) || area == null ||
-                    saved.X < area.MinX || saved.X > area.MaxX || saved.Y < area.MinY || saved.Y > area.MaxY)
+                bool retiredArea = ship.ShipType == ShipType.Player && SailingAreaService.IsRetired(saved.AreaResRef);
+                if (!retiredArea && (!_sailingAreaService.TryGetArea(saved.AreaResRef, out SailingArea? area) || area == null ||
+                    saved.X < area.MinX || saved.X > area.MaxX || saved.Y < area.MinY || saved.Y > area.MaxY))
                     throw new InvalidOperationException("Saved ship position is outside the configured sailing world.");
                 if (!ShipSnapshotCodec.TryRestore(ship, saved, out ShipNavigationRoute? route))
                     throw new InvalidOperationException("Invalid saved ship snapshot.");
+                if (retiredArea)
+                {
+                    returnedToPort = _shipStorageService.ReturnToPort(ship, _islandService.GetIslands());
+                    if (!returnedToPort) throw new InvalidOperationException("No port is configured for a ship saved in an unused ocean area.");
+                    Log.Info("{0} was saved in {1}, which is no longer used; it is now stored at {2}.", ship.ShipName, saved.AreaResRef, ship.StoredPortId);
+                }
                 if (ship.IsStored && !_islandService.GetIslands().Any(i => i.Id == ship.StoredPortId))
                     throw new InvalidOperationException("Saved storage port is not configured.");
                 if (route != null)
@@ -1628,7 +1636,7 @@ public class HelmService : IDisposable
                 ship.Underway = !ship.IsInPort;
             }
             _physicalShipService.Synchronize(ship);
-            if (saved == null && !initializedStorage) await _shipStatePersistenceService.SaveState(ship);
+            if (returnedToPort || saved == null && !initializedStorage) await _shipStatePersistenceService.SaveState(ship);
         }
         catch (Exception ex)
         {
@@ -1667,6 +1675,8 @@ public class HelmService : IDisposable
             destinationY,
             destinationZ);
     }
+    // OFF: test route into ocean_002, which is no longer in use.
+/*
     public bool TestNavigation(
         string shipName,
         string destinationArea = "ocean_002",
@@ -1792,6 +1802,7 @@ public class HelmService : IDisposable
 
         return true;
     }
+*/
     public async Task NavigateAllShips()
     {
         _physicalShipService.CleanupPlayers();
@@ -1829,6 +1840,7 @@ public class HelmService : IDisposable
         if (_hostileBoarding != null) await _hostileBoarding.TickAsync();
         await NwTask.SwitchToMainThread();
         _shipBoardingService.Cleanup();
+        ReturnEmptyShips(fleet);
         Dictionary<string, NwPlayer> players = NwModule.Instance.Players.ToDictionary(p => p.PlayerName, StringComparer.Ordinal);
         foreach (ShipState ship in fleet.Where(s => s.IsActiveWorld))
             foreach (string name in _physicalShipService.GetPlayersAboard(ship.ShipName))
@@ -1855,13 +1867,42 @@ public class HelmService : IDisposable
         }
     }
 
+    private readonly EmptyShipTimer _emptyShips = new();
+    /// <summary>Player ships left at sea with nobody aboard go back to port, so the fleet cannot run out of ships.</summary>
+    private void ReturnEmptyShips(IEnumerable<ShipState> fleet)
+    {
+        foreach (ShipState ship in fleet.Where(s => s.ShipType == ShipType.Player))
+        {
+            try
+            {
+                // A crew fighting on an enemy deck still needs its own ship to come back to.
+                bool occupied = ship.IsActiveWorld && (ship.HelmsmanPCKey != null || _physicalShipService.HasDeckOccupants(ship) ||
+                    _hostileBoarding?.HasOnlineBoardersFrom(ship) == true);
+                if (!_emptyShips.IsDue(ship, occupied, DateTime.UtcNow) ||
+                    !_shipStorageService.ReturnToPort(ship, _islandService.GetIslands())) continue;
+                _shipNavigationService.CancelNavigation(ship);
+                _shipBoardingService.CancelShip(ship);
+                _physicalShipService.Synchronize(ship);
+                _ = _shipStatePersistenceService.SaveState(ship);
+                Log.Info("{0} was empty at sea for {1} minutes and is now stored at {2}.", ship.ShipName, EmptyShipTimer.ReturnAfter.TotalMinutes, ship.StoredPortId);
+            }
+            catch (Exception ex) { Log.Error(ex, "Returning empty ship {0} to port failed.", ship.ShipId); }
+        }
+    }
+
     // Shared with the fleet tick so command regression checks exercise its actual movement branch.
     private void AdvanceShipMovement(ShipState ship)
     {
         if (!ship.IsActiveWorld) return;
         if (_shipNavigationService.IsNavigating(ship)) NavigateShip(ship);
         else if (ship.Underway && !string.IsNullOrWhiteSpace(ship.HelmsmanPCKey))
-            TryMoveShip(ship, SailingStep * _shipSpellEffectStateService.GetMovementMultiplier(ship));
+        {
+            float distance = SailingStep * _shipSpellEffectStateService.GetMovementMultiplier(ship);
+            if (!_movement.IsAtMapEdge(ship, distance)) { TryMoveShip(ship, distance); return; }
+            ship.Underway = false;
+            NotifyHelmsman(ship, "You have reached the edge of the chart. Turn the ship, then press AHEAD.");
+            _ = _shipStatePersistenceService.SaveState(ship);
+        }
     }
 
     // The NUI ownership/presence checks run before dispatch. Keep the commands usable

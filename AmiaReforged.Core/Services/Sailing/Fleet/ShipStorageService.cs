@@ -26,6 +26,16 @@ public sealed class ShipStorageService
         return true;
     }
 
+    /// <summary>Stores a restored ship at its own port, or Southport. Cargo, hull and rental are kept,
+    /// and anyone who was aboard is put ashore there when they log in.</summary>
+    public bool ReturnToPort(ShipState ship, IEnumerable<IslandLocation> ports)
+    {
+        string portId = ship.StoredPortId ?? ship.Rental?.PortId ?? ship.RentalPoolId ?? "southport";
+        if (ports.FirstOrDefault(p => p.Id == portId) is not { } port) return false;
+        ship.IsStored = false;
+        return InitializeDefaultStorage(ship, null, port);
+    }
+
     public bool StoreShip(
         ShipState ship,
         string portId)

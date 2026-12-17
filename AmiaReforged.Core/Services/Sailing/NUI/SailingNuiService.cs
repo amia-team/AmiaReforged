@@ -405,7 +405,7 @@ public partial class SailingNuiService : IDisposable
         details.Children.Add(Controls(("REPAIR", "repair_button")));
         details.Children.Add(SectionHeader("COMMAND LOG"));
         foreach (var bind in _logLines) { var line = InfoLabel(bind); line.Tooltip = _combatMessageBind; details.Children.Add(line); }
-        details.Children.Add(Controls(("TEST AUTONOMOUS NAV", "test_navigation_button")));
+        // OFF: details.Children.Add(Controls(("TEST AUTONOMOUS NAV", "test_navigation_button")));
         details.Children.Add(Controls(("LEAVE HELM", "leave_button")));
         foreach (var heading in details.Children.OfType<NuiLabel>())
         { heading.Width = NauticalChartGeometry.SidebarContentWidth; heading.Margin = 0; heading.Padding = 2; }
@@ -513,10 +513,11 @@ public partial class SailingNuiService : IDisposable
                 player.PlayerName,
                 out NuiWindowToken token))
         {
-            Log.Warn(
-                $"Sailing NUI update skipped: " +
-                $"Player={player.PlayerName}, " +
-                "no active NUI token.");
+            // OFF: repeated every second for a helmsman without a window. Open() already logs the failure once.
+            //Log.Warn(
+                //$"Sailing NUI update skipped: " +
+                //$"Player={player.PlayerName}, " +
+                //"no active NUI token.");
 
             return;
         }
