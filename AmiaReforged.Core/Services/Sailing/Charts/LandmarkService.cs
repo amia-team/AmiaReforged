@@ -10,7 +10,7 @@ public sealed class ChartLandmarkService
     [
      /*   new ChartLandmark
         {
-            AreaResRef = "ocean_01",
+            AreaResRef = "ship_ocean1",
             Sprite = "sailing_amia",
 
             // Tune these once in-game.

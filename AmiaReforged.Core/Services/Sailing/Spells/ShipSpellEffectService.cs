@@ -75,8 +75,10 @@ public sealed class ShipSpellEffectService
         string? sourceName = _physicalShipService.GetShipForPlayer(player.PlayerName);
         ShipState? source = sourceName == null ? null : _registry.GetShip(sourceName);
         string? reason = DefinitionRejection(source, definition, selectedTarget);
-        if (reason == null && (!_physicalShipService.IsPlayerPresent(source!.ShipName, player) || !caster.IsValid ||
-            !ReferenceEquals(player.ControlledCreature, caster))) reason = "caster identity/presence changed";
+        // Was: !ReferenceEquals(player.ControlledCreature, caster). Anvil returns a new wrapper object each
+        // time a creature is read, so that test always failed. Compare the game object id instead.
+        reason ??= CasterRejection(_physicalShipService.IsPlayerPresent(source!.ShipName, player), caster.IsValid,
+            player.ControlledCreature?.ObjectId, caster.ObjectId);
         if (reason == null && !caster.IsDMAvatar && caster.Area?.GetObjectVariable<LocalVariableInt>("NoCasting").Value == 1)
             reason = "NoCasting area restriction";
         if (reason == null) return true;
@@ -84,6 +86,10 @@ public sealed class ShipSpellEffectService
             player.PlayerName, spell.Id, source?.ShipId, selectedTarget?.ShipId, reason);
         return false;
     }
+
+    public static string? CasterRejection(bool presentAboard, bool casterValid, uint? controlledId, uint casterId) =>
+        !presentAboard ? "caster not on the ship's deck or cabin" :
+        !casterValid || controlledId != casterId ? "caster is not the controlled character" : null;
 
     private string? DefinitionRejection(ShipState? source, ShipSpellEffectDefinition definition, ShipState? selectedTarget)
     {

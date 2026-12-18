@@ -21,7 +21,9 @@ public sealed class RentalVesselOption
     public string ExitTag { get; set; } = "";
     public string PlaceableTag { get; set; } = "";
     public string SpritePrefix { get; set; } = "sloop";
-    public bool IsConfigured => new[] { DeckAreaResRef, HelmTag, ExitTag, PlaceableTag }.All(s => !string.IsNullOrWhiteSpace(s));
+    // The exit tag is optional now: ships are no longer left through an exit placeable.
+    // public bool IsConfigured => new[] { DeckAreaResRef, HelmTag, ExitTag, PlaceableTag }.All(s => !string.IsNullOrWhiteSpace(s));
+    public bool IsConfigured => new[] { DeckAreaResRef, HelmTag, PlaceableTag }.All(s => !string.IsNullOrWhiteSpace(s));
 }
 [ServiceBinding(typeof(MaritimeOptions))]
 public sealed class MaritimeOptions
@@ -51,6 +53,12 @@ public sealed class MaritimeOptions
             foreach (var property in GetType().GetProperties().Where(p => p.CanWrite))
                 if (json.RootElement.EnumerateObject().FirstOrDefault(p => p.Name.Equals(property.Name, StringComparison.OrdinalIgnoreCase)) is var entry && entry.Value.ValueKind != JsonValueKind.Undefined)
                     property.SetValue(this, JsonSerializer.Deserialize(entry.Value.GetRawText(), property.PropertyType, settings));
+        }
+        // A config file written before the area rename still names the old cutter decks.
+        foreach (var vessel in RentalVessels?.Where(v => v != null) ?? [])
+        {
+            vessel.DeckAreaResRef = SailingAreaService.CurrentName(vessel.DeckAreaResRef) ?? "";
+            vessel.CabinAreaResRef = SailingAreaService.CurrentName(vessel.CabinAreaResRef) ?? "";
         }
         // Retire the proof-of-concept offer without discarding its persisted agreements/deposits.
         if (RentalVessels != null && RentalVessels.Any(v => v != null && v.ShipId == "Sea Sprite"))

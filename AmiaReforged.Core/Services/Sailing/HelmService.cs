@@ -8,7 +8,7 @@ namespace AmiaReforged.Core.Services.Sailing;
 [ServiceBinding(typeof(HelmService))]
 public class HelmService : IDisposable
 {
-    private const string StartingAreaResRef = "ocean_01";
+    private const string StartingAreaResRef = "ship_ocean1";
     private const float SailingStep = 1.0f;
     private const float AreaMaxX = 640.0f;
     private const float AreaMaxY = 640.0f;
@@ -1700,7 +1700,7 @@ public class HelmService : IDisposable
         // -------------------------------------------------------------
         // Test destination
         //
-        // Sea Sprite starts in ocean_01.
+        // Sea Sprite starts in ship_ocean1.
         // We deliberately send it into ocean_002.
         // -------------------------------------------------------------
 

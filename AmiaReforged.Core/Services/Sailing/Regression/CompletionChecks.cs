@@ -34,9 +34,9 @@ static class ShipMagicChecks
             var physical = (PhysicalShipService)resolve(typeof(PhysicalShipService));
             var encounters = (ShipEncounterService)resolve(typeof(ShipEncounterService));
             var selection = ((CombatTargetSelectionService)resolve(typeof(CombatTargetSelectionService))).Selection;
-            var source = new ShipState { ShipId = "spell-source", ShipName = "source", DeckAreaResRef = "deck", AreaResRef = "ocean_01" };
+            var source = new ShipState { ShipId = "spell-source", ShipName = "source", DeckAreaResRef = "deck", AreaResRef = "ship_ocean1" };
             var target = new ShipState { ShipId = "spell-npc", ShipName = "npc", DeckAreaResRef = "absent-npc-deck",
-                AreaResRef = "ocean_01", X = 10, ShipType = ShipType.Pirate, RepresentationTag = "npc-ocean-ship" };
+                AreaResRef = "ship_ocean1", X = 10, ShipType = ShipType.Pirate, RepresentationTag = "npc-ocean-ship" };
             registry.Register(source); registry.Register(target); encounters.CheckEncounters([source, target]);
             var membership = (Dictionary<string, HashSet<string>>)typeof(PhysicalShipService).GetField("_aboardPlayers", Private)!.GetValue(physical)!;
             ShipCrewLifecycle.TransferMembership(membership, null, source.ShipName, "caster");
@@ -158,7 +158,7 @@ static class ShipMagicChecks
 static class CompletionChecks
 {
     private static ShipState Ship(string id, ShipType type = ShipType.Player) => new()
-    { ShipId = id, ShipName = id, DeckAreaResRef = "deck", AreaResRef = "ocean_01", ShipType = type,
+    { ShipId = id, ShipName = id, DeckAreaResRef = "deck", AreaResRef = "ship_ocean1", ShipType = type,
       MaximumHull = 140, Hull = 120, DefinitionId = id, CargoCapacity = 120 };
 
     public static async Task Run(Action<bool, string> check)
@@ -174,11 +174,11 @@ static class CompletionChecks
         OceanContactService contacts = new();
         if (!OceanContactService.PirateEncountersEnabled)
         {
-            check(!contacts.GetContacts("ocean_01").Any(), "Disabled pirate encounters configure no pirate contact.");
+            check(!contacts.GetContacts("ship_ocean1").Any(), "Disabled pirate encounters configure no pirate contact.");
             contacts.RegisterContact(OceanContactService.CreateBlackFang());
         }
-        OceanContact pirateContact = contacts.GetContacts("ocean_01").Single(c => c.Id == "pirate_001");
-        ShipState contactObserver = Ship("observer"); contactObserver.AreaResRef = "ocean_01";
+        OceanContact pirateContact = contacts.GetContacts("ship_ocean1").Single(c => c.Id == "pirate_001");
+        ShipState contactObserver = Ship("observer"); contactObserver.AreaResRef = "ship_ocean1";
         contactObserver.X = pirateContact.X; contactObserver.Y = pirateContact.Y;
         check(contacts.GetVisibleContacts(contactObserver).Contains(pirateContact),
             "The existing configured pirate contact is active and discoverable.");
@@ -186,14 +186,14 @@ static class CompletionChecks
         check(configuredPirate.ShipType == ShipType.Pirate && configuredPirate.SpritePrefix == "brig",
             "The existing brig contact converts to the intended pirate type and sprite.");
         check(OceanContactService.ShouldRestore(configuredPirate) == OceanContactService.PirateEncountersEnabled &&
-            OceanContactService.ShouldRestore(new ShipState { ShipId = "m", ShipName = "m", DeckAreaResRef = "deck", AreaResRef = "ocean_01", ShipType = ShipType.Merchant }),
+            OceanContactService.ShouldRestore(new ShipState { ShipId = "m", ShipName = "m", DeckAreaResRef = "deck", AreaResRef = "ship_ocean1", ShipType = ShipType.Merchant }),
             "The pirate switch also governs saved pirates, and never blocks merchants.");
         check(new IslandService().GetIslands().All(i => MathF.Abs(i.OceanX - pirateContact.X) > 150 && MathF.Abs(i.OceanY - pirateContact.Y) > 150) &&
-            new ShipObstacleService().CanMoveTo("ocean_01", pirateContact.X, pirateContact.Y), "Black Fang waits in open water, far from every port.");
+            new ShipObstacleService().CanMoveTo("ship_ocean1", pirateContact.X, pirateContact.Y), "Black Fang waits in open water, far from every port.");
         check(!OceanContactService.ShouldRestore(new ShipState { ShipId = "m", ShipName = "m", DeckAreaResRef = "deck", AreaResRef = "ocean_002", ShipType = ShipType.Merchant }),
             "An NPC ship saved in an unused ocean is not restored.");
         contacts.ReconcileRestoredShips([configuredPirate]);
-        check(!contacts.GetContacts("ocean_01").Any(c => c.Id == pirateContact.Id),
+        check(!contacts.GetContacts("ship_ocean1").Any(c => c.Id == pirateContact.Id),
             "Restart does not duplicate a configured pirate already present in the restored fleet.");
         NativeShipCastBook casts = new();
         ShipState source = Ship("caster"), first = Ship("first"), second = Ship("second");
@@ -268,13 +268,13 @@ static class CompletionChecks
 
             using ChartDiscoveryPersistenceService charts = new(factory, options, files);
             string grid = new string('0', 255) + "1";
-            check(await charts.Save(new() { AccountKey = "alpha", AreaResRef = "OCEAN_01", Cells = grid }),
+            check(await charts.Save(new() { AccountKey = "alpha", AreaResRef = "SHIP_OCEAN1", Cells = grid }),
                 "File chart discovery persists an exact 256-cell snapshot.");
-            check(await charts.Save(new() { AccountKey = "alpha", AreaResRef = "ocean_01", Cells = grid }) &&
+            check(await charts.Save(new() { AccountKey = "alpha", AreaResRef = "ship_ocean1", Cells = grid }) &&
                 (await charts.Load("alpha")).Count == 1, "Case-insensitive area identities cannot create duplicate chart files.");
             check((await charts.Load("alpha")).Single().Cells == grid && (await charts.Load("beta")).Count == 0,
                 "Chart disk round trips preserve fog and account separation.");
-            check(!await charts.Save(new() { AccountKey = "alpha", AreaResRef = "ocean_01", Cells = "invalid" }),
+            check(!await charts.Save(new() { AccountKey = "alpha", AreaResRef = "ship_ocean1", Cells = "invalid" }),
                 "Invalid chart data cannot overwrite committed exploration.");
             check(await persistence.FlushAsync() && await charts.FlushAsync(), "Shutdown flush drains actual ship and chart save queues.");
 
@@ -396,9 +396,9 @@ static class HostileBoardingChecks
         public readonly ShipEncounterService Encounters = new();
         public readonly HostileBoardingOptions Options = new() { Enabled = true };
         public readonly ShipState Source = new() { ShipId = "origin", ShipName = "origin", DeckAreaResRef = "origin_deck",
-            CabinAreaResRef = "origin_cabin", AreaResRef = "ocean_01", X = 20, Y = 20, HelmsmanPCKey = "captain" };
+            CabinAreaResRef = "origin_cabin", AreaResRef = "ship_ocean1", X = 20, Y = 20, HelmsmanPCKey = "captain" };
         public readonly ShipState Target = new() { ShipId = "enemy", ShipName = "enemy", DeckAreaResRef = "enemy_deck",
-            CabinAreaResRef = "enemy_cabin", AreaResRef = "ocean_01", X = 24, Y = 20, ShipType = ShipType.Pirate, MaximumHull = 140, Hull = 70 };
+            CabinAreaResRef = "enemy_cabin", AreaResRef = "ship_ocean1", X = 24, Y = 20, ShipType = ShipType.Pirate, MaximumHull = 140, Hull = 70 };
         public HostileBoardingStore Store { get; private set; } = null!;
         public World World { get; private set; } = null!;
         public HostileBoardingEngine Engine { get; set; } = null!;
@@ -461,7 +461,7 @@ static class HostileBoardingChecks
             f.World.Authorized = false; check(!Allowed(), "Unauthorized passengers and expired rental access are rejected."); f.World.Authorized = true;
             f.World.PartyPending = true; check(!Allowed(), "A pending party transition blocks hostile boarding."); f.World.PartyPending = false;
             f.World.Positions["solo"] = new("unrelated", 1, 1, 0); check(!Allowed(), "Actor must physically occupy the departure ship."); f.Add("solo");
-            f.Target.AreaResRef = "ocean_002"; check(!Allowed(), "Different ocean areas reject boarding."); f.Target.AreaResRef = "ocean_01";
+            f.Target.AreaResRef = "ocean_002"; check(!Allowed(), "Different ocean areas reject boarding."); f.Target.AreaResRef = "ship_ocean1";
             f.Encounters.CheckEncounters([f.Source]); check(!Allowed(), "Stale encounter adjacency cannot authorize boarding.");
             f.Encounters.CheckEncounters([f.Source, f.Target]);
             f.Registry.Remove(f.Target); check(!Allowed(), "Removed target instances reject boarding."); f.Registry.Register(f.Target);
@@ -470,7 +470,7 @@ static class HostileBoardingChecks
 
             // Independent selections use the same production selection model as each NUI.
             ShipTargetSelection sailing = new(); CombatTargetSelectionService combat = new();
-            ShipState other = new() { ShipName = "other", ShipId = "other", DeckAreaResRef = "other_deck", AreaResRef = "ocean_01", X = 22, Y = 20, ShipType = ShipType.Merchant };
+            ShipState other = new() { ShipName = "other", ShipId = "other", DeckAreaResRef = "other_deck", AreaResRef = "ship_ocean1", X = 22, Y = 20, ShipType = ShipType.Merchant };
             f.Registry.Register(other); f.Encounters.CheckEncounters([f.Source, f.Target, other]);
             var targets = f.Encounters.GetNearbyShips(f.Source).ToArray();
             sailing.Refresh("solo", f.Source, targets); combat.Selection.Refresh("solo", f.Source, targets);
@@ -627,7 +627,7 @@ static class HostileBoardingChecks
 
             f = New();
             ShipNavigationService sourceNavigation = new(new ShipObstacleService(), new SailingAreaService());
-            ShipNavigationRoute sourceRoute = new() { ShipName = f.Source.ShipName, Waypoints = [new() { AreaResRef = "ocean_01", X = 60, Y = 20 }] };
+            ShipNavigationRoute sourceRoute = new() { ShipName = f.Source.ShipName, Waypoints = [new() { AreaResRef = "ship_ocean1", X = 60, Y = 20 }] };
             sourceNavigation.SetRoute(f.Source, sourceRoute); f.Options.MaximumMovementPerTick = 1;
             check((await f.Engine.BoardAsync("solo", f.Source, f.Target)).Allowed && f.Source.IsNavigating && f.Source.Underway &&
                 f.Source.DestinationX == 60 && ReferenceEquals(sourceNavigation.GetRoute(f.Source), sourceRoute) && f.Source.HelmsmanPCKey == "captain",

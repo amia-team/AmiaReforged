@@ -134,7 +134,7 @@ private void RegisterObstacles()
     RegisterObstacle(new SailingObstacle
     {
         Name = "Amia North",
-        AreaResRef = "ocean_01",
+        AreaResRef = "ship_ocean1",
         MinX = 63f,
         MaxX = 90f,
         MinY = 34f,
@@ -144,7 +144,7 @@ private void RegisterObstacles()
     RegisterObstacle(new SailingObstacle
     {
         Name = "Amia Central",
-        AreaResRef = "ocean_01",
+        AreaResRef = "ship_ocean1",
         MinX = 55f,
         MaxX = 95f,
         MinY = 60f,
@@ -154,7 +154,7 @@ private void RegisterObstacles()
     RegisterObstacle(new SailingObstacle
     {
         Name = "Amia South",
-        AreaResRef = "ocean_01",
+        AreaResRef = "ship_ocean1",
         MinX = 60f,
         MaxX = 88f,
         MinY = 90f,
@@ -164,7 +164,7 @@ private void RegisterObstacles()
     RegisterObstacle(new SailingObstacle
     {
         Name = "West Peninsula",
-        AreaResRef = "ocean_01",
+        AreaResRef = "ship_ocean1",
         MinX = 46f,
         MaxX = 62f,
         MinY = 52f,
@@ -174,7 +174,7 @@ private void RegisterObstacles()
     RegisterObstacle(new SailingObstacle
     {
         Name = "East Coast",
-        AreaResRef = "ocean_01",
+        AreaResRef = "ship_ocean1",
         MinX = 90f,
         MaxX = 103f,
         MinY = 46f,
@@ -184,7 +184,7 @@ private void RegisterObstacles()
     RegisterObstacle(new SailingObstacle
     {
         Name = "South-east Peninsula",
-        AreaResRef = "ocean_01",
+        AreaResRef = "ship_ocean1",
         MinX = 82f,
         MaxX = 102f,
         MinY = 92f,
@@ -194,7 +194,7 @@ private void RegisterObstacles()
     RegisterObstacle(new SailingObstacle
     {
         Name = "South-west Hook",
-        AreaResRef = "ocean_01",
+        AreaResRef = "ship_ocean1",
         MinX = 42f,
         MaxX = 56f,
         MinY = 104f,
@@ -204,7 +204,7 @@ private void RegisterObstacles()
     RegisterObstacle(new SailingObstacle
     {
         Name = "North-east Isle",
-        AreaResRef = "ocean_01",
+        AreaResRef = "ship_ocean1",
         MinX = 90f,
         MaxX = 120f,
         MinY = 18f,

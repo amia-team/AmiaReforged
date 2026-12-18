@@ -6,6 +6,13 @@ namespace AmiaReforged.Core.Services.Sailing;
 public static class MaritimeMarketEngine
 {
     public static T Copy<T>(T value) => JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(value))!;
+    /// <summary>Rentals saved before the area rename still hold the old deck and cabin names.</summary>
+    public static void UseCurrentAreaNames(ShipRentalRecord rental)
+    {
+        rental.DeckAreaResRef = SailingAreaService.CurrentName(rental.DeckAreaResRef);
+        rental.CabinAreaResRef = SailingAreaService.CurrentName(rental.CabinAreaResRef);
+    }
+
     public static void Validate(MaritimeEconomyState state)
     {
         if (state.Version != 1 || state.Revision < 0 || state.Markets == null || state.Vessels == null ||

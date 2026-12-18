@@ -44,7 +44,7 @@ public partial class SailingNuiService
             if (payload?.Button == 0 && session.CanSelect(ship, CourseAuthorized(evt.Player, ship)) &&
                 _charts.TryGet(viewer, out var chart) && chart.Viewport is { } viewport)
                 _coursePresses[viewer] = (ship, ship.AreaResRef, viewport);
-            else evt.Player.SendServerMessage("You must control the helm aboard an active ship in ocean_01 to plot a course.");
+            else evt.Player.SendServerMessage("You must control the helm aboard an active ship in ship_ocean1 to plot a course.");
             return true;
         }
         if (evt.EventType == NuiEventType.MouseUp)

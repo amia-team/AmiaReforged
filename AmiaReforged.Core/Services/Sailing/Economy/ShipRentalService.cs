@@ -33,7 +33,8 @@ public sealed class ShipRentalService(ShipRegistryService registry, ShipPortServ
         NwArea? cabin = cabins.Length == 1 ? cabins[0] : null;
         var representations = physical.FindShipPlaceables(ship.ShipName).Where(p => p.IsValid).ToArray();
         var helms = NwObject.FindObjectsWithTag<NwPlaceable>(mapping.HelmPlaceableTag!).Where(p => p.IsValid).ToArray();
-        var exits = NwObject.FindObjectsWithTag<NwPlaceable>(mapping.ExitPlaceableTag).Where(p => p.IsValid).ToArray();
+        // OFF: the exit placeable is no longer required (see CutterResourceSnapshot).
+        // var exits = NwObject.FindObjectsWithTag<NwPlaceable>(mapping.ExitPlaceableTag).Where(p => p.IsValid).ToArray();
         var spawns = NwObject.FindObjectsWithTag<NwWaypoint>("SAILING_DECK_SPAWN").Where(w => w.IsValid && deck != null && w.Area == deck).ToArray();
         Location? location = spawns.Length == 1 ? spawns[0].Location : null;
         string[] interiors = new[] { mapping.DeckAreaResRef, mapping.CabinAreaResRef }.Where(a => !string.IsNullOrWhiteSpace(a)).ToArray();
@@ -44,8 +45,8 @@ public sealed class ShipRentalService(ShipRegistryService registry, ShipPortServ
             RepresentationInShipArea = representations.Length == 1 && representations[0].Area?.ResRef == ship.AreaResRef,
             HelmCount = helms.Length, HelmInInterior = helms.Length == 1 &&
                 (deck != null && helms[0].Area == deck || cabin != null && helms[0].Area == cabin),
-            ExitCount = exits.Length, DeckExitCount = deck == null ? 0 : exits.Count(p => p.Area == deck),
-            CabinExitCount = cabin == null ? 0 : exits.Count(p => p.Area == cabin),
+            // ExitCount = exits.Length, DeckExitCount = deck == null ? 0 : exits.Count(p => p.Area == deck),
+            // CabinExitCount = cabin == null ? 0 : exits.Count(p => p.Area == cabin),
             DeckSpawnCount = spawns.Length, SpawnLocationValid = location is { Area: { IsValid: true } } && location.Area == deck &&
                 float.IsFinite(location.Position.X) && float.IsFinite(location.Position.Y) && float.IsFinite(location.Position.Z),
             UniqueInteriors = !physical.GetPhysicalShips().Any(p => p.ShipName != ship.ShipName &&

@@ -29,7 +29,7 @@ public sealed class OceanContactService
         Name="Black Fang",
         Type=EncounterType.Pirate,
         // Open water in the middle of the map, far from Southport (90,100) and Driftwood (120,90).
-        AreaResRef="ocean_01",
+        AreaResRef="ship_ocean1",
         X=320f,
         Y=320f,
         ShipTag="pirate_black_fang",

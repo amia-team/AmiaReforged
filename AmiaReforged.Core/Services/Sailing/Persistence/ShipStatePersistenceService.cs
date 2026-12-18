@@ -27,9 +27,15 @@ public class ShipStatePersistenceService : IDisposable
     public async Task<IReadOnlyCollection<SavedShipState>> LoadFleet()
     {
         if (!IsEnabled) return [];
-        if (_backend == SailingPersistenceBackend.Files) return await _files!.LoadShips().ConfigureAwait(false);
-        await using SailingPersistenceDbContext context = _factory.CreateDbContext();
-        return await context.SavedShipStates.AsNoTracking().ToListAsync().ConfigureAwait(false);
+        IReadOnlyCollection<SavedShipState> saved;
+        if (_backend == SailingPersistenceBackend.Files) saved = await _files!.LoadShips().ConfigureAwait(false);
+        else
+        {
+            await using SailingPersistenceDbContext context = _factory.CreateDbContext();
+            saved = await context.SavedShipStates.AsNoTracking().ToListAsync().ConfigureAwait(false);
+        }
+        foreach (SavedShipState ship in saved) ShipSnapshotCodec.UseCurrentAreaName(ship);
+        return saved;
     }
 
     public async Task<SavedShipState?> LoadState(string shipId, string? legacyName = null)
@@ -37,11 +43,12 @@ public class ShipStatePersistenceService : IDisposable
         if (!IsEnabled) return null;
         try
         {
-            if (_backend == SailingPersistenceBackend.Files) return await _files!.LoadShip(shipId).ConfigureAwait(false);
+            if (_backend == SailingPersistenceBackend.Files)
+                return ShipSnapshotCodec.UseCurrentAreaName(await _files!.LoadShip(shipId).ConfigureAwait(false));
             await using SailingPersistenceDbContext context = _factory.CreateDbContext();
             SavedShipState? current = await context.SavedShipStates.AsNoTracking().FirstOrDefaultAsync(s => s.ShipId == shipId).ConfigureAwait(false);
-            return current ?? await context.SavedShipStates.AsNoTracking().FirstOrDefaultAsync(s =>
-                s.ShipId == null && s.ShipName == (legacyName ?? shipId)).ConfigureAwait(false);
+            return ShipSnapshotCodec.UseCurrentAreaName(current ?? await context.SavedShipStates.AsNoTracking().FirstOrDefaultAsync(s =>
+                s.ShipId == null && s.ShipName == (legacyName ?? shipId)).ConfigureAwait(false));
         }
         catch (Exception ex)
         {

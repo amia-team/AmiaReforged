@@ -7,7 +7,7 @@ namespace AmiaReforged.Core.Services.Sailing;
 public static class NauticalChartGeometry
 {
     public const float WorldSize = ChartViewport.WorldSize;
-    public const string OceanArea = "ocean_01";
+    public const string OceanArea = "ship_ocean1";
     public const float ReferenceDisplaySize = ChartViewport.ReferenceDisplaySize;
     public const int Cells = ChartViewport.Cells;
     public const float WorldCellSize = WorldSize / Cells;

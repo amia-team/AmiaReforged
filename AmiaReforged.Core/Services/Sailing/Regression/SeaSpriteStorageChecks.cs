@@ -80,9 +80,9 @@ static class SeaSpriteStorageChecks
                 check(sea.IsStored && sea.StoredPortId == "southport" && !sea.Underway && !sea.IsNavigating &&
                     sea.HelmsmanPCKey == null && sea.DestinationAreaResRef == null && fleet.Navigation.GetRoute(sea) == null,
                     "Fresh stored state has no helm, movement or autonomous route.");
-                check(sea.AreaResRef == "ocean_01" && sea.X == 90 && sea.Y == 100 && sea.Z == SeaSprite.Z &&
+                check(sea.AreaResRef == "ship_ocean1" && sea.X == 90 && sea.Y == 100 && sea.Z == SeaSprite.Z &&
                     sea.Hull == 100 && sea.MaximumHull == 100 && sea.WeaponResRef == "ship_catapult" &&
-                    sea.DeckAreaResRef == "sea_sprite_d2" && sea.SpritePrefix == "sloop" && sea.Heading == SeaSprite.Heading,
+                    sea.DeckAreaResRef == "ship_ss_d" && sea.SpritePrefix == "sloop" && sea.Heading == SeaSprite.Heading,
                     "Fresh storage uses the configured port anchor and preserves ship equipment and deck definition.");
                 check(!fleet.Storage.GetStoredShips(fleet.Registry.GetShips(), "southport").Any(),
                     "Retrieval excludes ships whose initial snapshot is not yet committed.");
@@ -237,7 +237,7 @@ static class SeaSpriteStorageChecks
             using (SailingPersistenceDbContext context = database.CreateDbContext())
             {
                 context.SavedShipStates.Add(new()
-                { ShipName = "Sea Sprite", AreaResRef = "ocean_01", X = 22, Y = 24, Heading = Heading.North, Hull = 64 });
+                { ShipName = "Sea Sprite", AreaResRef = "ship_ocean1", X = 22, Y = 24, Heading = Heading.North, Hull = 64 });
                 await context.SaveChangesAsync();
             }
             using (Fleet legacy = new(dbOptions, database))
@@ -276,13 +276,13 @@ static class SeaSpriteStorageChecks
             using (Fleet after = new(retired, filesFactory))
             {
                 ShipState sea = after.Helm.CreateShip(SeaSprite); var saved = (await after.Persistence.LoadState(sea.ShipId))!;
-                check(SailingAreaService.IsRetired(saved.AreaResRef) && !SailingAreaService.IsRetired("ocean_01") && !SailingAreaService.IsRetired("unknown"),
+                check(SailingAreaService.IsRetired(saved.AreaResRef) && !SailingAreaService.IsRetired("ship_ocean1") && !SailingAreaService.IsRetired("unknown"),
                     "Only the switched-off oceans are recognised; other bad positions still fail safely.");
                 check(ShipSnapshotCodec.TryRestore(sea, saved, out _) && after.Storage.ReturnToPort(sea, after.Islands.GetIslands()) &&
-                    sea.IsStored && sea.StoredPortId == "southport" && sea.AreaResRef == "ocean_01" && sea.X == 90 && sea.Y == 100 &&
+                    sea.IsStored && sea.StoredPortId == "southport" && sea.AreaResRef == "ship_ocean1" && sea.X == 90 && sea.Y == 100 &&
                     sea.Hull == 64 && sea.Cargo.Single().Quantity == 7, "It returns to Southport with its hull and cargo.");
                 sea.IsInitializing = false;
-                check(await after.Persistence.TrySaveState(sea) && (await after.Persistence.LoadState(sea.ShipId))!.AreaResRef == "ocean_01", "The corrected position is saved.");
+                check(await after.Persistence.TrySaveState(sea) && (await after.Persistence.LoadState(sea.ShipId))!.AreaResRef == "ship_ocean1", "The corrected position is saved.");
             }
 
             using (Fleet disabled = new(new() { Backend = SailingPersistenceBackend.Disabled, DataDirectory = directory }, filesFactory))

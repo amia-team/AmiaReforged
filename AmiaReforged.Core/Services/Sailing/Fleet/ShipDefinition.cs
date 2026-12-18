@@ -36,10 +36,12 @@ public sealed record ShipDefinition(
             (AllowsWeapons ? string.IsNullOrWhiteSpace(WeaponResRef) : !string.IsNullOrEmpty(WeaponResRef)) ||
             (InitialStoredPortId != null && string.IsNullOrWhiteSpace(InitialStoredPortId)))
             throw new ArgumentException("Ship definition has invalid identity, position, hull, or equipment.");
+        // The exit tag is optional now: ships are no longer left through an exit placeable.
+        // string.IsNullOrWhiteSpace(ExitTag) || string.IsNullOrWhiteSpace(DeckAreaResRef) ||
         if (ShipType == ShipType.Player && (string.IsNullOrWhiteSpace(HelmTag) || string.IsNullOrWhiteSpace(PlaceableTag) ||
-            string.IsNullOrWhiteSpace(ExitTag) || string.IsNullOrWhiteSpace(DeckAreaResRef) ||
+            string.IsNullOrWhiteSpace(DeckAreaResRef) ||
             (DefinitionId != CutterRentalFleet.DefinitionId && string.IsNullOrWhiteSpace(CabinAreaResRef))))
-            throw new ArgumentException("Player ships require helm, physical ship, exit and interior mappings.");
+            throw new ArgumentException("Player ships require helm, physical ship and interior mappings.");
         if (DefinitionId == CutterRentalFleet.DefinitionId && (AllowsWeapons || ShipType != ShipType.Player))
             throw new ArgumentException("Rental cutters must be unarmed player ships.");
     }

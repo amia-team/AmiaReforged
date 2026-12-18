@@ -34,7 +34,7 @@ static class CutterActivationChecks
             Environment.SetEnvironmentVariable("AMIA_SAILING_RENTALS_ENABLED", enabled);
         }
         var port = new IslandService().GetIslands().Single(i => i.Id == "southport");
-        check(port.ShipyardTag == "southport_shipyard" && port.LandingArea == "cordor_west" && port.OceanArea == "ocean_01",
+        check(port.ShipyardTag == "southport_shipyard" && port.LandingArea == "cordor_west" && port.OceanArea == "ship_ocean1",
             "Activation preserves the configured Southport shipyard and ocean.");
         var valid = new CutterResourceSnapshot { DeckCount = 1, RepresentationCount = 1, RepresentationInShipArea = true,
             HelmCount = 1, HelmInInterior = true, ExitCount = 1, DeckExitCount = 1, DeckSpawnCount = 1,
@@ -45,7 +45,7 @@ static class CutterActivationChecks
             var slot = development.RentalVessels[index]; string prefix = $"sp_cutter_{index + 1:00}";
             var fallback = defaults.RentalVessels[index];
             check(slot.ShipId == $"southport-rental-cutter-{index + 1:00}" && slot.ShipName == $"Southport Cutter {index + 1:00}" &&
-                slot.DeckAreaResRef == prefix && slot.HelmTag == prefix + "_helm" && slot.ExitTag == prefix + "_exit" &&
+                slot.DeckAreaResRef == $"ship_sprc{index + 1}" && slot.HelmTag == prefix + "_helm" && slot.ExitTag == prefix + "_exit" &&
                 slot.PlaceableTag == prefix + "_ship" && slot.CabinAreaResRef == "" && slot.PortId == "southport" &&
                 slot.MaximumHull == 75 && slot.CargoCapacity == 60 && slot.Fee == 100 && slot.Deposit == 200,
                 "Each development slot has precisely the supplied identity, resources and rental terms.");
@@ -59,7 +59,7 @@ static class CutterActivationChecks
                 CargoCapacity = definition.CargoCapacity, MaximumHull = definition.Hull, Hull = definition.Hull,
                 RentalPoolId = "southport", WeaponResRef = definition.WeaponResRef };
             new ShipStorageService().StoreShip(ship, "southport");
-            check(valid.Failures(slot, "ocean_01").Count == 0, "Complete observed resources pass the same validation used by live checkout.");
+            check(valid.Failures(slot, "ship_ocean1").Count == 0, "Complete observed resources pass the same validation used by live checkout.");
             var row = DockyardRentalOffer.Create(slot, ship, development.RentalsEnabled, valid.Failures(slot, ship.AreaResRef).Count == 0, false);
             rows.Add(row);
             check(row.CanRent && row.Name.Contains(slot.ShipName) && row.Terms.Contains("AVAILABLE FOR RENT") &&
@@ -67,7 +67,6 @@ static class CutterActivationChecks
                 "The exact dockyard row projection displays each available cutter and all requested specifications.");
             foreach (var invalid in new[] { valid with { DeckCount = 0 }, valid with { DeckCount = 2 },
                 valid with { HelmCount = 0 }, valid with { HelmCount = 2 }, valid with { HelmInInterior = false },
-                valid with { ExitCount = 0, DeckExitCount = 0 }, valid with { ExitCount = 2 }, valid with { DeckExitCount = 0 },
                 valid with { DeckSpawnCount = 0 }, valid with { DeckSpawnCount = 2 }, valid with { SpawnLocationValid = false },
                 valid with { RepresentationCount = 0 }, valid with { RepresentationCount = 2 }, valid with { RepresentationInShipArea = false },
                 valid with { UniqueInteriors = false } })
@@ -80,9 +79,9 @@ static class CutterActivationChecks
             }
             check((valid with { DeckCount = 0 }).Failures(slot, ship.AreaResRef).Single().Contains(slot.DeckAreaResRef) &&
                 (valid with { HelmCount = 0 }).Failures(slot, ship.AreaResRef).Single().Contains(slot.HelmTag) &&
-                (valid with { ExitCount = 0 }).Failures(slot, ship.AreaResRef).Single().Contains(slot.ExitTag) &&
+                (valid with { ExitCount = 0, DeckExitCount = 0 }).Failures(slot, ship.AreaResRef).Count == 0 &&
                 (valid with { DeckSpawnCount = 0 }).Failures(slot, ship.AreaResRef).Single().Contains("SAILING_DECK_SPAWN"),
-                "Startup diagnostics identify the exact deck, helm, exit and spawn requirement.");
+                "Startup diagnostics identify the exact deck, helm and spawn requirement; the exit placeable is not required.");
             check(!DockyardRentalOffer.Create(slot, ship, true, true, true).CanRent,
                 "An occupied cutter remains unavailable even with complete resources.");
             ship.IsInitializing = true;
@@ -97,9 +96,9 @@ static class CutterActivationChecks
         check(rows.Count == 2 && rows.All(r => r.CanRent) && rows.Select(r => r.ShipId).Distinct().Count() == 2 &&
             rows.All(r => r.ShipId != "Sea Sprite"), "Both offers populate independent rows; Sea Sprite is excluded from rentals.");
         var cabinSlot = new RentalVesselOption { DeckAreaResRef = "test_deck", CabinAreaResRef = "test_cabin" };
-        check(valid.Failures(cabinSlot, "ocean_01").Count > 0 &&
-            (valid with { CabinCount = 1, CabinExitCount = 1, ExitCount = 2 }).Failures(cabinSlot, "ocean_01").Count == 0,
-            "An optional cabin still needs its own loaded area and exit; default deck-only cutters need neither.");
+        check(valid.Failures(cabinSlot, "ship_ocean1").Count > 0 &&
+            (valid with { CabinCount = 1 }).Failures(cabinSlot, "ship_ocean1").Count == 0,
+            "An optional cabin still needs its own loaded area; no exit placeable is required.");
     }
 }
 #endif

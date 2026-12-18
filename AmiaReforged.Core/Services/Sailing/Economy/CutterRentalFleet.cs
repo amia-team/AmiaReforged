@@ -8,10 +8,10 @@ public static class CutterRentalFleet
     public const string DefinitionId = "Cutter";
     public static List<RentalVesselOption> DefaultSlots() =>
     [
-        new() { DeckAreaResRef = "sp_cutter_01", HelmTag = "sp_cutter_01_helm",
+        new() { DeckAreaResRef = "ship_sprc1", HelmTag = "sp_cutter_01_helm",
             ExitTag = "sp_cutter_01_exit", PlaceableTag = "sp_cutter_01_ship" },
         new() { ShipId = "southport-rental-cutter-02", ShipName = "Southport Cutter 02",
-            DeckAreaResRef = "sp_cutter_02", HelmTag = "sp_cutter_02_helm",
+            DeckAreaResRef = "ship_sprc2", HelmTag = "sp_cutter_02_helm",
             ExitTag = "sp_cutter_02_exit", PlaceableTag = "sp_cutter_02_ship" }
     ];
 

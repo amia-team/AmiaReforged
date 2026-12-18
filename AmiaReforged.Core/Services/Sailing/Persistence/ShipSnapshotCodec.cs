@@ -32,6 +32,13 @@ public static class ShipSnapshotCodec
         };
     }
 
+    /// <summary>Ships saved before the area rename still hold the old ocean name.</summary>
+    public static SavedShipState? UseCurrentAreaName(SavedShipState? saved)
+    {
+        if (saved != null) saved.AreaResRef = SailingAreaService.CurrentName(saved.AreaResRef)!;
+        return saved;
+    }
+
     public static bool TryRestore(ShipState ship, SavedShipState saved, out ShipNavigationRoute? route)
     {
         route = null;
@@ -55,6 +62,16 @@ public static class ShipSnapshotCodec
                 payload.Route.CurrentWaypointIndex < 0 || payload.Route.CurrentWaypointIndex >= payload.Route.Waypoints.Count ||
                 payload.Route.Waypoints.Any(w => w == null || string.IsNullOrWhiteSpace(w.AreaResRef) || !float.IsFinite(w.X) || !float.IsFinite(w.Y) || !float.IsFinite(w.Z)))))) return false;
         if (saved.SnapshotJson != null && payload == null) return false;
+        if (payload != null)
+        {
+            // Saves written before the area rename still hold the old deck and cabin names.
+            payload.DeckAreaResRef = SailingAreaService.CurrentName(payload.DeckAreaResRef);
+            payload.CabinAreaResRef = SailingAreaService.CurrentName(payload.CabinAreaResRef);
+            if (payload.Rental != null) MaritimeMarketEngine.UseCurrentAreaNames(payload.Rental);
+            payload.DestinationAreaResRef = SailingAreaService.CurrentName(payload.DestinationAreaResRef);
+            foreach (var waypoint in payload.Route?.Waypoints?.Where(w => w != null) ?? [])
+                waypoint.AreaResRef = SailingAreaService.CurrentName(waypoint.AreaResRef)!;
+        }
         if (payload?.Rental != null)
         {
             try { MaritimeMarketEngine.Validate(new MaritimeEconomyState { Rentals = [payload.Rental] }); }
@@ -111,7 +128,7 @@ public static class ShipSnapshotCodec
             string.IsNullOrWhiteSpace(payload.DeckAreaResRef)) return null;
         ShipState ship = new()
         {
-            ShipId = saved.ShipId, ShipName = saved.ShipName, DeckAreaResRef = payload.DeckAreaResRef,
+            ShipId = saved.ShipId, ShipName = saved.ShipName, DeckAreaResRef = SailingAreaService.CurrentName(payload.DeckAreaResRef)!,
             AreaResRef = saved.AreaResRef, IsInitializing = true
         };
         return TryRestore(ship, saved, out _) ? ship : null;

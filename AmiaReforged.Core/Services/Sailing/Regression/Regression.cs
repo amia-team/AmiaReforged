@@ -13,7 +13,7 @@ static class Regression
         if (!valid) throw new Exception(message);
     }
     static ShipState Ship(string id, float x = 0, float y = 0, int hull = 100) => new()
-    { ShipId = id, ShipName = id, DeckAreaResRef = "deck", AreaResRef = "ocean_01", X = x, Y = y,
+    { ShipId = id, ShipName = id, DeckAreaResRef = "deck", AreaResRef = "ship_ocean1", X = x, Y = y,
         MaximumHull = hull, Hull = hull };
 
     public static async Task Main()
@@ -61,7 +61,7 @@ static class Regression
         Check(large.ApplyHullDamage(10) == 10 && large.Hull == 130, "Damage must not truncate a 140-hull ship.");
         Check(large.RepairHull(100) == 10 && large.Hull == 140, "Repair respects definition maximum.");
         large.IsNavigating = large.Underway = true;
-        large.DestinationAreaResRef = "ocean_01";
+        large.DestinationAreaResRef = "ship_ocean1";
         Check(large.ApplyHullDamage(200) == 140 && large.IsDisabled && !large.IsNavigating && !large.Underway,
             "Lethal damage disables navigation and reports actual damage.");
         Check(large.RepairHull(25) == 25 && !large.Underway, "Disabled repair does not restart movement.");
@@ -116,6 +116,13 @@ static class Regression
         Check(sailing.Toggle("p", a, 0, [b, c]) && sailing.GetSelected("p", a, [b, c]) == b &&
               sailing.Toggle("p", a, 1, [b, c]) && sailing.GetSelected("p", a, [b, c]) == c,
             "After clearing, rows select normally and switch targets.");
+        Check(ShipSpellEffectService.CasterRejection(true, true, 42u, 42u) == null,
+            "A caster aboard who is the controlled character passes, even through a different wrapper object.");
+        Check(ShipSpellEffectService.CasterRejection(false, true, 42u, 42u) == "caster not on the ship's deck or cabin" &&
+              ShipSpellEffectService.CasterRejection(true, true, 7u, 42u) == "caster is not the controlled character" &&
+              ShipSpellEffectService.CasterRejection(true, true, null, 42u) == "caster is not the controlled character" &&
+              ShipSpellEffectService.CasterRejection(true, false, 42u, 42u) == "caster is not the controlled character",
+            "Ship spell caster rejections name the exact reason.");
         Check(sailing.Deselect("p", a) && !sailing.Deselect("p", a) && sailing.GetSelected("p", a, [b, c]) == null,
             "Deselect clears once and leaves no target.");
 
@@ -178,7 +185,7 @@ static class Regression
         ShipMovementService movement = new(areas, obstacles);
         ShipState routeShip = Ship("route", 20, 20);
         ShipNavigationRoute route = new() { ShipName = routeShip.ShipName, Waypoints =
-            [new() { AreaResRef = "ocean_01", X = 20, Y = 20 }, new() { AreaResRef = "ocean_01", X = 30, Y = 20 }] };
+            [new() { AreaResRef = "ship_ocean1", X = 20, Y = 20 }, new() { AreaResRef = "ship_ocean1", X = 30, Y = 20 }] };
         navigation.SetRoute(routeShip, route);
         Check(navigation.IsCurrentWaypointReached(routeShip) && !navigation.AdvanceWaypoint(routeShip) &&
             navigation.IsNavigating(routeShip) && routeShip.DestinationX == 30, "Intermediate waypoint keeps navigation active.");
@@ -194,16 +201,16 @@ static class Regression
         routeShip.IsStored = true;
         Check(!movement.TryMove(routeShip, 1) && !navigation.IsNavigating(routeShip), "Stored ships cannot navigate.");
         bool rejected = false;
-        try { obstacles.RegisterObstacle(new() { Name = "invalid", AreaResRef = "ocean_01", MinX = 10, MaxX = 5 }); }
+        try { obstacles.RegisterObstacle(new() { Name = "invalid", AreaResRef = "ship_ocean1", MinX = 10, MaxX = 5 }); }
         catch (ArgumentException) { rejected = true; }
         Check(rejected, "Invalid obstacle bounds are rejected.");
         ShipState avoid = Ship("avoid", 89, 20);
-        navigation.SetDestination(avoid, "ocean_01", 130, 20, 0);
+        navigation.SetDestination(avoid, "ship_ocean1", 130, 20, 0);
         Heading detour = navigation.GetNavigationHeading(avoid);
         Check(!navigation.IsHeadingBlocked(avoid, detour, 1), "Avoidance chooses a clear candidate.");
 
         ShipState fractional = Ship("fractional", 20, 20); fractional.Heading = Heading.West;
-        navigation.SetDestination(fractional, "ocean_01", 20.8f, 20.8f, 0);
+        navigation.SetDestination(fractional, "ship_ocean1", 20.8f, 20.8f, 0);
         Check(!navigation.IsDestinationReached(fractional) && navigation.GetDesiredHeading(fractional) == Heading.NorthEast,
             "Small diagonal destination offsets cannot leave navigation following the previous heading.");
         fractional.Heading = navigation.GetDesiredHeading(fractional); movement.TryMove(fractional, 1);
@@ -213,17 +220,17 @@ static class Regression
         float shortened = navigation.GetMovementDistance(fractional, fractional.Heading, 1.5f);
         Check(MathF.Abs(shortened - 0.8f) < 0.001f && movement.TryMove(fractional, shortened) && navigation.IsDestinationReached(fractional),
             "Gust-assisted navigation shortens its last step instead of oscillating across a fractional target.");
-        OceanContactService contactBook = new(); contactBook.RegisterContact(new() { Id = "registered", Name = "Registered", Type = EncounterType.Pirate, AreaResRef = "ocean_01" });
-        OceanContact[] contactSnapshot = contactBook.GetContacts("ocean_01").ToArray();
+        OceanContactService contactBook = new(); contactBook.RegisterContact(new() { Id = "registered", Name = "Registered", Type = EncounterType.Pirate, AreaResRef = "ship_ocean1" });
+        OceanContact[] contactSnapshot = contactBook.GetContacts("ship_ocean1").ToArray();
         contactBook.RemoveContact(contactSnapshot[0]);
-        Check(contactSnapshot.Length == 1 && !contactBook.GetContacts("ocean_01").Any(), "Contact removal cannot invalidate an existing enumeration snapshot.");
-        ShipDefinition abstractPirate = new("abstract", "brig", "", "", "", "", "", "ocean_01", 10, 10, 0, Heading.East, ShipType.Pirate, 100);
+        Check(contactSnapshot.Length == 1 && !contactBook.GetContacts("ship_ocean1").Any(), "Contact removal cannot invalidate an existing enumeration snapshot.");
+        ShipDefinition abstractPirate = new("abstract", "brig", "", "", "", "", "", "ship_ocean1", 10, 10, 0, Heading.East, ShipType.Pirate, 100);
         abstractPirate.Validate();
         bool missingPlayerMappings = false;
         try { (abstractPirate with { ShipType = ShipType.Player }).Validate(); } catch (ArgumentException) { missingPlayerMappings = true; }
         Check(missingPlayerMappings, "Abstract NPC definitions are valid while player ships require physical mappings.");
         ShipState oldRouteOwner = Ship("replacement-route"), newRouteOwner = Ship("replacement-route");
-        navigation.SetRoute(oldRouteOwner, new() { ShipName = oldRouteOwner.ShipName, Waypoints = [new() { AreaResRef = "ocean_01", X = 10, Y = 10 }] });
+        navigation.SetRoute(oldRouteOwner, new() { ShipName = oldRouteOwner.ShipName, Waypoints = [new() { AreaResRef = "ship_ocean1", X = 10, Y = 10 }] });
         Check(navigation.GetRoute(newRouteOwner) == null, "A replacement instance does not inherit a stale runtime route.");
         navigation.PruneRemovedShips([newRouteOwner]);
         Check(navigation.GetRoute(oldRouteOwner) == null, "Fleet pruning removes obsolete navigation references.");
@@ -234,12 +241,12 @@ static class Regression
         Check(notified == 3 && isolatedEvents.GetActiveEncounters().Count == 3,
             "A failing encounter subscriber cannot abort other subscribers or ship pairs.");
         OceanContact pirateContact = new() { Id = "pirate-contact", Name = "Pirate Cutter", Type = EncounterType.Pirate,
-            AreaResRef = "ocean_01", X = 20, Y = 30, Z = 2 };
+            AreaResRef = "ship_ocean1", X = 20, Y = 30, Z = 2 };
         ShipState converted = OceanContactShipFactory.Create(pirateContact)!;
         Check(converted.ShipType == ShipType.Pirate && converted.ShipId == pirateContact.Id && converted.Z == 2 &&
             converted.Hull == 100 && converted.WeaponResRef == "ship_catapult", "Pirate conversion preserves stable identity, position and configured weapon defaults.");
         Check(OceanContactShipFactory.Create(new() { Id = "merchant-contact", Name = "Merchant Cog", Type = EncounterType.Merchant,
-            AreaResRef = "ocean_01" })?.ShipType == ShipType.Merchant, "Merchant contact conversion preserves ship type.");
+            AreaResRef = "ship_ocean1" })?.ShipType == ShipType.Merchant, "Merchant contact conversion preserves ship type.");
         Check(OceanContactShipFactory.Create(new() { Id = "bad", Type = EncounterType.Pirate }) == null,
             "Unconfigured ship contacts cannot become active ships.");
 
@@ -320,17 +327,17 @@ static class Regression
         pirate.Hull = 0;
         await ai.UpdatePirates([pirate, secondPirate]);
         Check(ai.GetState(pirate) == PirateCombatState.Disengage, "Disabled pirates stop combat.");
-        // Only ocean_01 is in use: every edge is the edge of the map.
-        Check(areas.GetAreas().Single().AreaResRef == "ocean_01" && !areas.GetNeighbors("ocean_01").Any(), "Only ocean_01 is configured, with no neighbouring areas.");
+        // Only ship_ocean1 is in use: every edge is the edge of the map.
+        Check(areas.GetAreas().Single().AreaResRef == "ship_ocean1" && !areas.GetNeighbors("ship_ocean1").Any(), "Only ship_ocean1 is configured, with no neighbouring areas.");
         foreach (var edge in new[] { (Heading.East, 640f, 80f), (Heading.West, 0f, 80f), (Heading.North, 80f, 640f), (Heading.South, 80f, 0f), (Heading.NorthEast, 640f, 640f) })
         {
             ShipState edgeShip = Ship("edge", edge.Item2, edge.Item3); edgeShip.Heading = edge.Item1;
-            Check(movement.IsAtMapEdge(edgeShip, 1) && !movement.TryMove(edgeShip, 1) && edgeShip.AreaResRef == "ocean_01" &&
+            Check(movement.IsAtMapEdge(edgeShip, 1) && !movement.TryMove(edgeShip, 1) && edgeShip.AreaResRef == "ship_ocean1" &&
                 edgeShip.X == edge.Item2 && edgeShip.Y == edge.Item3, $"A ship cannot leave the map heading {edge.Item1}.");
             edgeShip.Heading = (Heading)(((int)edge.Item1 + 4) % 8);
             Check(!movement.IsAtMapEdge(edgeShip, 1) && movement.TryMove(edgeShip, 1), "A ship at the edge can turn back.");
         }
-        Check(new ShipRoutePlannerService(areas).BuildRoute("edge", "ocean_01", 20, 20, 0, "ocean_002", 30, 80, 0) == null, "No route leads to an unused ocean.");
+        Check(new ShipRoutePlannerService(areas).BuildRoute("edge", "ship_ocean1", 20, 20, 0, "ocean_002", 30, 80, 0) == null, "No route leads to an unused ocean.");
         // OFF with the other ocean areas; restore together with them.
 /*
         foreach (var crossing in new[] { (Heading.East, "ocean_002", 640f, 80f, "West"),
@@ -357,7 +364,7 @@ static class Regression
             "A planned multi-area route crosses the boundary and completes.");
 */
         ShipState renamed = Ship("stable-id", 20, 20); renamed.ShipName = "Display name";
-        navigation.SetRoute(renamed, new() { ShipName = renamed.ShipName, Waypoints = [new() { AreaResRef = "ocean_01", X = 25, Y = 20 }] });
+        navigation.SetRoute(renamed, new() { ShipName = renamed.ShipName, Waypoints = [new() { AreaResRef = "ship_ocean1", X = 25, Y = 20 }] });
         navigation.CancelNavigation(renamed);
         Check(navigation.GetRoute(renamed) == null, "Route cancellation uses stable identity, independent of display name.");
         ShipState merchant = Ship("merchant", 12, 10); merchant.ShipType = ShipType.Merchant;
@@ -377,8 +384,8 @@ static class Regression
         savedMerchant.MerchantGold = 900; savedMerchant.IsInPort = true; savedMerchant.CurrentTradePortId = "driftwood";
         savedMerchant.PortDepartureTime = DateTime.UtcNow.AddMinutes(1);
         ShipNavigationRoute savedRoute = new() { ShipName = savedMerchant.ShipName, Loop = true, Waypoints =
-            [new() { AreaResRef = "ocean_01", X = 120, Y = 90, PortId = "driftwood" },
-             new() { AreaResRef = "ocean_01", X = 90, Y = 100, PortId = "southport" }] };
+            [new() { AreaResRef = "ship_ocean1", X = 120, Y = 90, PortId = "driftwood" },
+             new() { AreaResRef = "ship_ocean1", X = 90, Y = 100, PortId = "southport" }] };
         navigation.SetRoute(savedMerchant, savedRoute);
         SavedShipState snapshot = ShipSnapshotCodec.Capture(savedMerchant, savedRoute);
         savedMerchant.Cargo[0].Quantity = 1; savedRoute.CurrentWaypointIndex = 1;
@@ -402,7 +409,7 @@ static class Regression
             restoredStored.IsStored && restoredStored.StoredPortId == "southport" && !restoredStored.IsActiveWorld,
             "Stored ship round trip restores port identity and world exclusion.");
         ShipState underway = Ship("underway"); underway.HelmsmanPCKey = "captain"; underway.Underway = underway.IsNavigating = true;
-        underway.DestinationAreaResRef = "ocean_01";
+        underway.DestinationAreaResRef = "ship_ocean1";
         ShipState restoredPlayer = Ship("underway");
         Check(ShipSnapshotCodec.TryRestore(restoredPlayer, ShipSnapshotCodec.Capture(underway), out _) &&
             restoredPlayer.HelmsmanPCKey == null && !restoredPlayer.Underway && !restoredPlayer.IsNavigating,
@@ -421,7 +428,7 @@ static class Regression
         Check(!ShipSnapshotCodec.TryRestore(restoredMerchant, corrupt, out _), "JSON null is not treated as a valid legacy row.");
         restoredMerchant.IsInPort = false; restoredMerchant.CurrentTradePortId = null;
         ShipNavigationRoute completedRoute = new() { ShipName = restoredMerchant.ShipName, CurrentWaypointIndex = 1,
-            Waypoints = [new() { AreaResRef = "ocean_01", X = 10, Y = 10 }] };
+            Waypoints = [new() { AreaResRef = "ship_ocean1", X = 10, Y = 10 }] };
         Check(ShipSnapshotCodec.TryRestore(Ship("durable-merchant"), ShipSnapshotCodec.Capture(restoredMerchant, completedRoute), out var noCompletedRoute) && noCompletedRoute == null,
             "Completed routes are excluded from persistence instead of creating an unrestorable snapshot.");
         ShipState disabledSaved = Ship("disabled-saved"); disabledSaved.Hull = 0;
@@ -438,13 +445,13 @@ static class Regression
             if (writes.Count == 1) await releaseSave.Task;
             simultaneous--; return true;
         }
-        Task<bool> firstSave = queue.Enqueue("ship", new() { ShipName = "ship", AreaResRef = "ocean_01", X = 1 }, Writer);
-        _ = queue.Enqueue("ship", new() { ShipName = "ship", AreaResRef = "ocean_01", X = 2 }, Writer);
-        Task<bool> lastSave = queue.Enqueue("ship", new() { ShipName = "ship", AreaResRef = "ocean_01", X = 3 }, Writer);
+        Task<bool> firstSave = queue.Enqueue("ship", new() { ShipName = "ship", AreaResRef = "ship_ocean1", X = 1 }, Writer);
+        _ = queue.Enqueue("ship", new() { ShipName = "ship", AreaResRef = "ship_ocean1", X = 2 }, Writer);
+        Task<bool> lastSave = queue.Enqueue("ship", new() { ShipName = "ship", AreaResRef = "ship_ocean1", X = 3 }, Writer);
         releaseSave.SetResult(true);
         Check(await firstSave && await lastSave && writes.SequenceEqual(new[] { 1f, 3f }) && peak == 1,
             "Overlapping saves serialize and coalesce, so older snapshots cannot overwrite newer state.");
-        Check(!await queue.Enqueue("failure", new() { ShipName = "failed", AreaResRef = "ocean_01" }, _ => Task.FromResult(false)),
+        Check(!await queue.Enqueue("failure", new() { ShipName = "failed", AreaResRef = "ship_ocean1" }, _ => Task.FromResult(false)),
             "Failed saves are reported explicitly.");
         SailingPersistenceContextFactory db = SailingPersistenceContextFactory.ForOptions(
             new DbContextOptionsBuilder<SailingPersistenceDbContext>()
@@ -458,7 +465,7 @@ static class Regression
         Check((await persistence.LoadState(stored.ShipId))!.X == 30, "Repeated database saves retain latest state.");
         await using (SailingPersistenceDbContext legacyContext = db.CreateDbContext())
         {
-            legacyContext.SavedShipStates.Add(new() { ShipName = stored.ShipName + "-old", AreaResRef = "ocean_01", X = 5, Hull = 90 });
+            legacyContext.SavedShipStates.Add(new() { ShipName = stored.ShipName + "-old", AreaResRef = "ship_ocean1", X = 5, Hull = 90 });
             await legacyContext.SaveChangesAsync();
         }
         Check((await persistence.LoadState(stored.ShipId, stored.ShipName + "-old"))!.X == 30,
@@ -468,7 +475,7 @@ static class Regression
         ShipState legacyShip = Ship("legacy-id"); legacyShip.ShipName = "Legacy vessel"; legacyShip.Hull = 60;
         await using (SailingPersistenceDbContext legacyContext = db.CreateDbContext())
         {
-            legacyContext.SavedShipStates.Add(new() { ShipName = legacyShip.ShipName, AreaResRef = "ocean_01", Hull = 60 });
+            legacyContext.SavedShipStates.Add(new() { ShipName = legacyShip.ShipName, AreaResRef = "ship_ocean1", Hull = 60 });
             await legacyContext.SaveChangesAsync();
         }
         SavedShipState? legacyLoaded = await persistence.LoadState(legacyShip.ShipId, legacyShip.ShipName);
@@ -485,28 +492,32 @@ static class Regression
         SavedChartDiscovery[] chartSnapshots = charts.Capture("account-a").ToArray();
         Check(chartSnapshots[0].Cells.Count(c => c == '1') == 25, "Chart discovery preserves the 16x16 grid and radius-two policy.");
         ChartDiscoveryService chartRestore = new(); chartRestore.Restore("account-a", chartSnapshots);
-        Check(chartRestore.IsDiscovered("account-a", "ocean_01", 8, 7) &&
-            !chartRestore.IsDiscovered("account-a", "ocean_01", 0, 0) && !chartRestore.IsDiscovered("account-b", "ocean_01", 8, 7),
+        Check(chartRestore.IsDiscovered("account-a", "ship_ocean1", 8, 7) &&
+            !chartRestore.IsDiscovered("account-a", "ship_ocean1", 0, 0) && !chartRestore.IsDiscovered("account-b", "ship_ocean1", 8, 7),
             "Discovery restoration preserves fog and account separation.");
+        ChartDiscoveryService oldCharts = new();
+        oldCharts.Restore("account-a", [new() { AccountKey = "account-a", AreaResRef = "ocean_01", Cells = chartSnapshots[0].Cells }]);
+        Check(oldCharts.IsDiscovered("account-a", "ship_ocean1", 8, 7) && oldCharts.Capture("account-a").Single().AreaResRef == "ship_ocean1",
+            "Charts saved under the old ocean name restore under the new name.");
         chartRestore.Restore("account-a", [new() { AccountKey = "account-a", AreaResRef = "secret", Cells = "bad" }]);
-        Check(!chartRestore.IsDiscovered("account-a", "secret", 0, 0) && !chartRestore.IsDiscovered("account-a", "ocean_01", -1, 0),
+        Check(!chartRestore.IsDiscovered("account-a", "secret", 0, 0) && !chartRestore.IsDiscovered("account-a", "ship_ocean1", -1, 0),
             "Corrupt discovery grids and invalid coordinates cannot reveal cells.");
         ShipState recentExploration = Ship("recent", 40, 40);
         chartRestore.RevealAroundShip("account-a", recentExploration);
         chartRestore.Restore("account-a", chartSnapshots);
-        Check(chartRestore.IsDiscovered("account-a", "ocean_01", 1, 14) && chartRestore.IsDiscovered("account-a", "ocean_01", 8, 7),
+        Check(chartRestore.IsDiscovered("account-a", "ship_ocean1", 1, 14) && chartRestore.IsDiscovered("account-a", "ship_ocean1", 8, 7),
             "Restoration merges discovery made during loading rather than erasing it.");
 
         ChartDiscoveryPersistenceService chartDb = new(db, new() { Enabled = true, Backend = SailingPersistenceBackend.PostgreSql });
         Check(await chartDb.Save(chartSnapshots[0]), "Isolated EF chart discovery save.");
         Check((await chartDb.Load("account-a")).Single().Cells == chartSnapshots[0].Cells, "Chart database round trip preserves exact fog bits.");
-        Check(await chartDb.Save(new() { AccountKey = "account-a", AreaResRef = "OCEAN_01", Cells = chartSnapshots[0].Cells }),
+        Check(await chartDb.Save(new() { AccountKey = "account-a", AreaResRef = "SHIP_OCEAN1", Cells = chartSnapshots[0].Cells }),
             "Chart persistence accepts case-insensitive NWN area identities.");
         Check((await chartDb.Load("account-a")).Count == 1,
             "Area resref case changes update the existing discovery row rather than creating duplicates.");
-        SailingMapView mapBefore = new("viewer", "ocean_01", 10, 10, Heading.East, "sloop", 1,
+        SailingMapView mapBefore = new("viewer", "ship_ocean1", 10, 10, Heading.East, "sloop", 1,
             [new("nearby", 12, 10, Heading.West, "cog")]);
-        Check(mapBefore.Matches(new("viewer", "ocean_01", 10, 10, Heading.East, "sloop", 1,
+        Check(mapBefore.Matches(new("viewer", "ship_ocean1", 10, 10, Heading.East, "sloop", 1,
             [new("nearby", 12, 10, Heading.West, "cog")])), "Unrelated fleet movement does not change the viewer's map snapshot.");
         Check(!mapBefore.Matches(mapBefore with { DiscoveryRevision = 2 }), "New chart discovery invalidates the map cache.");
         var serviceTypes = typeof(HelmService).Assembly.GetTypes().Where(t => t.GetCustomAttributes(false)
@@ -554,7 +565,7 @@ static class ChartCourseChecks
     {
         bool Near(float a, float b) => MathF.Abs(a - b) < .001f;
         ShipState Ship(string id, float x = 60, float y = 25) => new()
-        { ShipId = id, ShipName = id, DeckAreaResRef = "deck", AreaResRef = "ocean_01", X = x, Y = y, HelmsmanPCKey = id };
+        { ShipId = id, ShipName = id, DeckAreaResRef = "deck", AreaResRef = "ship_ocean1", X = x, Y = y, HelmsmanPCKey = id };
         foreach (float size in new[] { 416f, 608f, 640f, 800f })
         foreach (var point in new[] { new ChartPoint(0, 0), new(0, 640), new(640, 0), new(640, 640),
                      new(320, 320), new(0, 117.25f), new(640, 401.5f), new(219.3f, 0), new(15.75f, 640) })
@@ -583,7 +594,7 @@ static class ChartCourseChecks
         { var point = NauticalChartGeometry.Project(x, y, 640); return s.Select(vessel, present, point.X, point.Y, 640, out _); }
         var before = ShipSnapshotCodec.Capture(ship, nav.GetRoute(ship));
         using var discovery = new ChartDiscoveryService(); discovery.RevealAroundShip("captain", ship);
-        string fog = discovery.CaptureCells("captain", "ocean_01");
+        string fog = discovery.CaptureCells("captain", "ship_ocean1");
         check(Select(session, ship, 150, 25) && session.Preview?.Route.Waypoints.Count >= 3,
             "A valid ocean click previews the actual planner's obstacle-avoiding route around configured land.");
         var first = session.Preview;
@@ -602,11 +613,11 @@ static class ChartCourseChecks
             ship.IsStored = state == "stored"; ship.Hull = state == "disabled" ? 0 : 100;
             ship.IsInitializing = state == "initializing"; ship.IsDocking = state == "docking";
             ship.IsInPort = state == "port"; ship.IsEconomyBusy = state == "busy";
-            ship.AreaResRef = state == "area" ? "ocean_002" : "ocean_01";
+            ship.AreaResRef = state == "area" ? "ocean_002" : "ship_ocean1";
             check(!Select(session, ship, 150, 25), $"Chart selection rejects {state} ship state.");
         }
         ship.IsStored = ship.IsInitializing = ship.IsDocking = ship.IsInPort = ship.IsEconomyBusy = false;
-        ship.Hull = 100; ship.AreaResRef = "ocean_01";
+        ship.Hull = 100; ship.AreaResRef = "ship_ocean1";
         check(!session.Select(Ship("captain"), true, 150, 615, 640, out _), "A replacement object with the same ship ID cannot reuse a stale chart session.");
         check(Select(session, ship, 150, 25), "Selection recovers after invalid context.");
         check(!session.Select(ship, true, -1, 100, 640, out _) && session.Preview == null,
@@ -627,10 +638,10 @@ static class ChartCourseChecks
         var active = nav.GetRoute(ship);
         Select(reopened, ship, 200, 40); reopened.CancelPreview();
         check(ReferenceEquals(nav.GetRoute(ship), active) && ship.Underway, "Cancelling a preview leaves the active route untouched.");
-        check(discovery.CaptureCells("captain", "ocean_01") == fog, "All course actions preserve the exact 16 by 16 fog mask.");
+        check(discovery.CaptureCells("captain", "ship_ocean1") == fog, "All course actions preserve the exact 16 by 16 fog mask.");
         var frame = NauticalChartProjection.Capture(ship, nav, [], [], [], [], [], (_, _) => false);
         check(frame.ChartCourse && frame.Mode == "Mode: AUTOPILOT", "Reopened presentation reports the actual chart autopilot mode.");
-        var previewFrame = frame with { Preview = [new("ocean_01", 200, 40, true)] };
+        var previewFrame = frame with { Preview = [new("ship_ocean1", 200, 40, true)] };
         var renderer = new NauticalChartRenderer(); var render = renderer.Prepare(previewFrame, 640);
         var destinationRect = (ChartRect)render.Changes.Single(c => c.Key == "chart_p0_rect").Value;
         var end = (ChartPoint)render.Changes.Single(c => c.Key == "chart_p0_b").Value;
@@ -655,13 +666,13 @@ static class ChartCourseChecks
             "Existing non-chart route JSON does not acquire an unnecessary default field.");
         nav.CancelNavigation(ship);
         Select(reopened, ship, 250, 100);
-        obstacles.RegisterObstacle(new() { Name = "changed destination", AreaResRef = "ocean_01", MinX = 249, MaxX = 251, MinY = 99, MaxY = 101 });
+        obstacles.RegisterObstacle(new() { Name = "changed destination", AreaResRef = "ship_ocean1", MinX = 249, MaxX = 251, MinY = 99, MaxY = 101 });
         check(!reopened.Confirm(ship, true, out _) && nav.GetRoute(ship) == null && !ship.Underway, "New destination obstacles are revalidated on confirm.");
         var blockedObstacles = new ShipObstacleService();
-        blockedObstacles.RegisterObstacle(new() { Name = "barrier", AreaResRef = "ocean_01", MinX = 200, MaxX = 210, MinY = 0, MaxY = 640 });
+        blockedObstacles.RegisterObstacle(new() { Name = "barrier", AreaResRef = "ship_ocean1", MinX = 200, MaxX = 210, MinY = 0, MaxY = 640 });
         check(planner.BuildChartRoute(ship, new(250, 100), blockedObstacles) == null, "A full-height configured land barrier rejects unreachable destinations without retry loops.");
-        check(!blockedObstacles.IsSegmentClear("ocean_01", 190, 100, 220, 100) &&
-            blockedObstacles.IsSegmentClear("ocean_01", 190, 100, 190, 200), "Swept collision detects land crossed between two clear endpoints.");
+        check(!blockedObstacles.IsSegmentClear("ship_ocean1", 190, 100, 220, 100) &&
+            blockedObstacles.IsSegmentClear("ship_ocean1", 190, 100, 190, 200), "Swept collision detects land crossed between two clear endpoints.");
         ProductionTicks(check);
         Console.WriteLine("PASS: chart course transforms, selection, preview, confirmation, safety and production navigation ticks.");
     }
@@ -682,7 +693,7 @@ static class ChartCourseChecks
         var tick = typeof(HelmService).GetMethod("AdvanceShipMovement", flags)!;
         var command = typeof(HelmService).GetMethod("HandleNavigationCommand", flags)!;
         ShipState Vessel(string id, float x, float y) => new()
-        { ShipId = id, ShipName = id, DeckAreaResRef = "deck", AreaResRef = "ocean_01", X = x, Y = y, HelmsmanPCKey = id };
+        { ShipId = id, ShipName = id, DeckAreaResRef = "deck", AreaResRef = "ship_ocean1", X = x, Y = y, HelmsmanPCKey = id };
         void Course(ShipState vessel, ChartPoint target)
         {
             var session = new ChartCourseSession(vessel.HelmsmanPCKey!, vessel, planner, nav, obstacles);
@@ -702,7 +713,7 @@ static class ChartCourseChecks
                 float x = vessel.X, y = vessel.Y; var heading = vessel.Heading;
                 var route = nav.GetRoute(vessel)!; int index = route.CurrentWaypointIndex;
                 tick.Invoke(helm, [vessel]);
-                check(obstacles.IsSegmentClear("ocean_01", x, y, vessel.X, vessel.Y) && vessel.AreaResRef == "ocean_01",
+                check(obstacles.IsSegmentClear("ship_ocean1", x, y, vessel.X, vessel.Y) && vessel.AreaResRef == "ship_ocean1",
                     "Actual fleet tick never enters or crosses configured land and stays inside the selected ocean.");
                 if (route.CurrentWaypointIndex > index) progressed++;
                 if (vessel.IsNavigating && heading != vessel.Heading)
@@ -725,7 +736,7 @@ static class ChartCourseChecks
                 "Production STOP cancels the chart route and prevents future tick movement.");
             Course(a, new(180, 50));
             var waypoint = nav.GetCurrentWaypoint(a)!;
-            obstacles.RegisterObstacle(new() { Name = "blocked leg", AreaResRef = "ocean_01", MinX = waypoint.X - .01f, MaxX = waypoint.X + .01f,
+            obstacles.RegisterObstacle(new() { Name = "blocked leg", AreaResRef = "ship_ocean1", MinX = waypoint.X - .01f, MaxX = waypoint.X + .01f,
                 MinY = waypoint.Y - .01f, MaxY = waypoint.Y + .01f });
             tick.Invoke(helm, [a]);
             check(!a.IsNavigating && !a.Underway && a.X == stoppedX && a.Y == stoppedY && nav.GetCourseFailure(a) != null,
@@ -762,7 +773,7 @@ static class SteeringChecks
         void Tick(ShipState ship) => tick.Invoke(helm, [ship]);
         ShipState Ship(string id) => new()
         {
-            ShipId = id, ShipName = id, DeckAreaResRef = "deck", AreaResRef = "ocean_01",
+            ShipId = id, ShipName = id, DeckAreaResRef = "deck", AreaResRef = "ship_ocean1",
             X = 40, Y = 40, HelmsmanPCKey = "captain", Heading = Heading.East
         };
         void Moved(ShipState ship, float x, float y, float distance, string message)
@@ -779,8 +790,8 @@ static class SteeringChecks
         ShipNavigationRoute Route(ShipState ship, bool loop = false) => new()
         {
             ShipName = ship.ShipName, Loop = loop,
-            Waypoints = [new() { AreaResRef = "ocean_01", X = 50, Y = 40 },
-                new() { AreaResRef = "ocean_01", X = 50, Y = 50 }]
+            Waypoints = [new() { AreaResRef = "ship_ocean1", X = 50, Y = 40 },
+                new() { AreaResRef = "ship_ocean1", X = 50, Y = 50 }]
         };
         try
         {
@@ -880,7 +891,7 @@ static class SteeringChecks
 static class TacticalChartChecks
 {
     private static ShipState Ship(string id, float x = 320, float y = 320) => new()
-    { ShipId = id, ShipName = id, DeckAreaResRef = "deck_" + id, AreaResRef = "ocean_01", X = x, Y = y };
+    { ShipId = id, ShipName = id, DeckAreaResRef = "deck_" + id, AreaResRef = "ship_ocean1", X = x, Y = y };
 
     private static NauticalChartFrame Frame(ShipState own, ShipNavigationService nav, ShipState[] fleet, string? selected = null,
         Func<int, int, bool>? discovered = null) => NauticalChartProjection.Capture(own, nav,
@@ -1062,8 +1073,8 @@ static class TacticalChartChecks
         var hit = await combat.TryNpcAttack(own, target);
         check(hit.Success && hit.Damage == 15 && hit.RemainingHull == 85 && Capture().Tactical!.AttackStatus == "RELOADING" &&
             (await combat.TryNpcAttack(own, target)).IsCooldown, "Real attacks retain damage and cooldown; chart reflects reloading without bypassing it.");
-        foreach (var cutter in new[] { new ShipState { ShipId = "cut1", ShipName = "Cutter", DeckAreaResRef = "cutter1", AreaResRef = "ocean_01", X = 320, Y = 320, AllowsWeapons = false },
-                     new ShipState { ShipId = "cut2", ShipName = "Rental", DeckAreaResRef = "cutter2", AreaResRef = "ocean_01", X = 320, Y = 320, DefinitionId = CutterRentalFleet.DefinitionId } })
+        foreach (var cutter in new[] { new ShipState { ShipId = "cut1", ShipName = "Cutter", DeckAreaResRef = "cutter1", AreaResRef = "ship_ocean1", X = 320, Y = 320, AllowsWeapons = false },
+                     new ShipState { ShipId = "cut2", ShipName = "Rental", DeckAreaResRef = "cutter2", AreaResRef = "ship_ocean1", X = 320, Y = 320, DefinitionId = CutterRentalFleet.DefinitionId } })
         {
             registry.Register(cutter); var f = Frame(cutter, navigation, [cutter, target], target.ShipId);
             f = f with { Tactical = TacticalChartProjection.Capture(f, cutter, target, combat, true) };
@@ -1091,7 +1102,7 @@ static class TacticalChartChecks
             own.X = corner.X; own.Y = corner.Y;
             ShipState[] crowd = Enumerable.Range(0, 20).Select(i => Ship("crowd" + i, own.X, own.Y)).Append(own).ToArray();
             var f = Frame(own, navigation, crowd, crowd[0].ShipId);
-            f = f with { Tactical = TacticalChartProjection.Capture(f, own, crowd[0], combat, true), Route = [new("ocean_01", -20, 700, true)] };
+            f = f with { Tactical = TacticalChartProjection.Capture(f, own, crowd[0], combat, true), Route = [new("ship_ocean1", -20, 700, true)] };
             var markers = TacticalChartProjection.PlaceMarkers(f, size);
             check(markers.Length == 21 && markers.All(m => TacticalChartProjection.DistanceSquared(m.Anchor, m.Center) <= 1296.001f),
                 "Dense clusters retain every contact and cap displacement, including chart corners.");
@@ -1108,7 +1119,7 @@ static class TacticalChartChecks
             }
         }
         own.X = own.Y = 320; own.ShipType = ShipType.Player;
-        var route = new ShipNavigationRoute { ShipName = own.ShipName, IsChartCourse = true, Waypoints = [new() { AreaResRef = "ocean_01", X = 340, Y = 320 }] };
+        var route = new ShipNavigationRoute { ShipName = own.ShipName, IsChartCourse = true, Waypoints = [new() { AreaResRef = "ship_ocean1", X = 340, Y = 320 }] };
         navigation.SetRoute(own, route); var snapshot = System.Text.Json.JsonSerializer.Serialize(ShipSnapshotCodec.Capture(own, route));
         renderer = new(); int encounterEvents = 0; encounters.EncounterStarted += _ => encounterEvents++; encounters.EncounterEnded += _ => encounterEvents++;
         for (int i = 0; i < 25; i++) { renderer.ToggleMode(); renderer.Prepare(Capture(), 640); }
@@ -1194,7 +1205,7 @@ static class TacticalChartChecks
 static class ChartZoomChecks
 {
     private static ShipState Ship(string id, float x = 320, float y = 320) => new()
-    { ShipId = id, ShipName = id, DeckAreaResRef = "deck", AreaResRef = "ocean_01", X = x, Y = y, HelmsmanPCKey = "captain" };
+    { ShipId = id, ShipName = id, DeckAreaResRef = "deck", AreaResRef = "ship_ocean1", X = x, Y = y, HelmsmanPCKey = "captain" };
     private static bool Near(float a, float b) => Math.Abs(a - b) < .002f;
     private static bool Near(ChartPoint a, ChartPoint b) => Near(a.X, b.X) && Near(a.Y, b.Y);
     private static ChartPoint Center(ChartRect r) => new(r.X + r.Width / 2, r.Y + r.Height / 2);
@@ -1209,8 +1220,8 @@ static class ChartZoomChecks
         var merchant = Ship("merchant", 320.5f, 320.5f); merchant.ShipType = ShipType.Merchant;
         var registry = new ShipRegistryService(); foreach (var s in new[] { own, target, merchant }) registry.Register(s);
         var combat = new ShipCombatService(registry, new ShipEncounterService(), new ShipStatePersistenceService(null!), null!);
-        var landmarks = new[] { new ChartLandmark { AreaResRef = "ocean_01", X = 330, Y = 330, Width = 80, Height = 40, Sprite = "sailing_map" } };
-        var ports = new[] { new IslandLocation { Id = "test", Name = "Port", OceanArea = "ocean_01", OceanX = 310, OceanY = 310 } };
+        var landmarks = new[] { new ChartLandmark { AreaResRef = "ship_ocean1", X = 330, Y = 330, Width = 80, Height = 40, Sprite = "sailing_map" } };
+        var ports = new[] { new IslandLocation { Id = "test", Name = "Port", OceanArea = "ship_ocean1", OceanX = 310, OceanY = 310 } };
         NauticalChartFrame Frame(string? fog = null)
         {
             var f = NauticalChartProjection.Capture(own, navigation, new ShipVisibilityService().GetVisibleShips(own, [own, target, merchant]),
@@ -1263,8 +1274,8 @@ static class ChartZoomChecks
         {
             var renderer = new NauticalChartRenderer(); ZoomTo(renderer, zoom);
             if (mode == SailingChartMode.Tactical) renderer.ToggleMode();
-            var frame = Frame() with { Route = [new("ocean_01", 330, 325, true)], ChartCourse = true,
-                Preview = [new("ocean_01", 315, 315, true)] };
+            var frame = Frame() with { Route = [new("ship_ocean1", 330, 325, true)], ChartCourse = true,
+                Preview = [new("ship_ocean1", 315, 315, true)] };
             var update = renderer.Prepare(frame, 640); var values = update.Changes.ToDictionary(c => c.Key, c => c.Value);
             var viewport = renderer.Viewport!.Value;
             var transformed = frame with { Viewport = viewport, ChartMode = mode };
@@ -1335,7 +1346,7 @@ static class ChartZoomChecks
         check(Newtonsoft.Json.Linq.JToken.DeepEquals(boundJson, nativeJson), "Bound fog has the exact installed Anvil native polygon schema, opacity, fill and zero stroke.");
 
         using var discovery = new ChartDiscoveryService(); discovery.RevealAroundShip("captain", own);
-        string cells = discovery.CaptureCells("captain", "ocean_01");
+        string cells = discovery.CaptureCells("captain", "ship_ocean1");
         foreach (int zoom in new[] { 1, 2, 4, 8 })
         {
             var renderer = new NauticalChartRenderer(); ZoomTo(renderer, zoom);
@@ -1352,7 +1363,7 @@ static class ChartZoomChecks
                 check(Equals(drawn[$"chart_f{x}_{y}"], cells[x * 16 + y] != '1' && (zoom == 1 || rect.Width > 0 && rect.Height > 0)),
                     "Fog binding retains discovery and only suppresses completely offscreen cells.");
             }
-            check(discovery.CaptureCells("captain", "ocean_01") == cells && f.Discovery == cells, "Zoom never alters persistent 16x16 discovery.");
+            check(discovery.CaptureCells("captain", "ship_ocean1") == cells && f.Discovery == cells, "Zoom never alters persistent 16x16 discovery.");
 
             var viewport = ChartViewport.Create(640, zoom, own.X, own.Y);
             var session = new ChartCourseSession("captain", own, planner, navigation, obstacles);
@@ -1374,7 +1385,7 @@ static class ChartZoomChecks
                 Near(new ChartPoint(route.Waypoints[^1].X, route.Waypoints[^1].Y), destination), "Confirm uses actual world destination and existing autopilot route planning at every zoom.");
             navigation.CancelNavigation(own);
 
-            var blocked = new ShipObstacleService(); blocked.RegisterObstacle(new() { Name = "test island", AreaResRef = "ocean_01", MinX = 334, MaxX = 336, MinY = 324, MaxY = 326 });
+            var blocked = new ShipObstacleService(); blocked.RegisterObstacle(new() { Name = "test island", AreaResRef = "ship_ocean1", MinX = 334, MaxX = 336, MinY = 324, MaxY = 326 });
             var blockedSession = new ChartCourseSession("captain", own, planner, new ShipNavigationService(blocked, areas), blocked);
             check(!blockedSession.Select(own, true, click.X, click.Y, viewport, out _) && blockedSession.Preview == null,
                 "Zoomed click navigation preserves blocked-terrain rejection.");
@@ -1410,7 +1421,7 @@ static class ChartZoomChecks
         check(originalState == System.Text.Json.JsonSerializer.Serialize(new[] { own, target, merchant }.Select(s => ShipSnapshotCodec.Capture(s))),
             "Zoom and rendering leave ship, combat and navigation state unchanged after normal course cancellation.");
         var activeRoute = new ShipNavigationRoute { ShipName = own.ShipName, IsChartCourse = true,
-            Waypoints = [new() { AreaResRef = "ocean_01", X = 340, Y = 320 }] };
+            Waypoints = [new() { AreaResRef = "ship_ocean1", X = 340, Y = 320 }] };
         navigation.SetRoute(own, activeRoute);
         string underwayState = System.Text.Json.JsonSerializer.Serialize(ShipSnapshotCodec.Capture(own, activeRoute));
         var underwayCamera = new NauticalChartRenderer();
@@ -1449,7 +1460,7 @@ static class ChartZoomChecks
             var renderer = new NauticalChartRenderer(); ZoomTo(renderer, 8);
             if (mode == SailingChartMode.Tactical) renderer.ToggleMode();
             var routeFrame = frame with { ChartCourse = true, Route =
-                [new("ocean_01", 380, 320, false), new("ocean_01", 380, 380, false), new("ocean_01", 320, 320, true)] };
+                [new("ship_ocean1", 380, 320, false), new("ship_ocean1", 380, 380, false), new("ship_ocean1", 320, 320, true)] };
             var values = renderer.Prepare(routeFrame, 640).Changes.ToDictionary(c => c.Key, c => c.Value);
             check(Equals(values["chart_r0_on"], true) && Equals(values["chart_r1_on"], false) && Equals(values["chart_r2_on"], true) &&
                 Equals(values["chart_w0_on"], false) && Equals(values["chart_w1_on"], false),
@@ -1508,7 +1519,7 @@ static class OverlayChecks
         return t >= -.0001 && t <= 1.0001 && Math.Abs((p.X - leg.From.X) * dy - (p.Y - leg.From.Y) * dx) / length < .003;
     }
     private static ShipState Ship(string id, float x = 320, float y = 320) => new()
-    { ShipId = id, ShipName = id, AreaResRef = "ocean_01", DeckAreaResRef = "deck", X = x, Y = y, HelmsmanPCKey = "captain" };
+    { ShipId = id, ShipName = id, AreaResRef = "ship_ocean1", DeckAreaResRef = "deck", X = x, Y = y, HelmsmanPCKey = "captain" };
 
     public static async Task Run(Action<bool, string> check)
     {
@@ -1580,16 +1591,16 @@ static class OverlayChecks
         }
         own.X = own.Y = 320;
 
-        var cadence = NauticalChartRenderer.CourseDashes(new(0, 100), [new("ocean_01", 32, 100, true)], "ocean_01");
+        var cadence = NauticalChartRenderer.CourseDashes(new(0, 100), [new("ship_ocean1", 32, 100, true)], "ship_ocean1");
         check(cadence.Length == 4 && cadence.Select(d => d.To.X).SequenceEqual([8f, 16f, 24f, 32f]) &&
             cadence.All(d => d.To.X - d.From.X == NauticalChartRenderer.CourseDashLength), "Navigation dashes use fixed world-space spacing and length.");
-        check(cadence.SequenceEqual(NauticalChartRenderer.CourseDashes(new(1, 100), [new("ocean_01", 32, 100, true)], "ocean_01")),
+        check(cadence.SequenceEqual(NauticalChartRenderer.CourseDashes(new(1, 100), [new("ship_ocean1", 32, 100, true)], "ship_ocean1")),
             "Waypoint-anchored dash positions do not slide when the ship advances along a leg.");
-        var corner = NauticalChartRenderer.CourseDashes(new(0, 0), [new("ocean_01", 7, 0, false), new("ocean_01", 7, 1, true)], "ocean_01");
+        var corner = NauticalChartRenderer.CourseDashes(new(0, 0), [new("ship_ocean1", 7, 0, false), new("ship_ocean1", 7, 1, true)], "ship_ocean1");
         check(corner.Length == 2 && corner[0].To == new ChartPoint(7, 0) && corner[1].From == corner[0].To &&
             corner[1].To == new ChartPoint(7, 1), "A dash spanning a waypoint bends along both actual legs instead of cutting the corner.");
 
-        obstacles.RegisterObstacle(new() { Name = "overlay island", AreaResRef = "ocean_01", MinX = 333, MaxX = 337, MinY = 317, MaxY = 323 });
+        obstacles.RegisterObstacle(new() { Name = "overlay island", AreaResRef = "ship_ocean1", MinX = 333, MaxX = 337, MinY = 317, MaxY = 323 });
         var planner = new ShipRoutePlannerService(areas); var planned = planner.BuildChartRoute(own, new(500, 320), obstacles)!;
         check(planned != null && planned.Waypoints.Count > 1, "The actual chart planner supplies a multi-leg detour around blocked terrain.");
         navigation.SetRoute(own, planned!);
@@ -1649,7 +1660,7 @@ static class OverlayChecks
         check(completed.Layout != null && !completed.Layout.DrawList!.OfType<Anvil.API.NuiDrawListLine>().Any(l => l.PointA is Anvil.API.NuiBind<Anvil.API.NuiVector> b && b.Key.StartsWith("chart_route")),
             "Completed navigation removes native course drawings.");
         navigation.ClearRoute(own);
-        navigation.SetDestination(own, "ocean_01", own.X + 10, own.Y, 0);
+        navigation.SetDestination(own, "ship_ocean1", own.X + 10, own.Y, 0);
         check(Capture().Route.Length == 1, "Legacy direct navigation retains its real destination-vector fallback.");
         lifecycle.Prepare(Capture(), 640); navigation.CancelNavigation(own);
         check(Capture().Route.Length == 0 && lifecycle.Prepare(Capture(), 640).Layout != null && Capture().Tactical!.Weapon.Damage > 0,
@@ -1657,7 +1668,7 @@ static class OverlayChecks
         foreach (string inactive in new[] { "destroyed", "stored", "docking", "despawned" })
         {
             own.Hull = 100; own.IsStored = own.IsDocking = own.IsInitializing = false;
-            navigation.SetDestination(own, "ocean_01", own.X + 10, own.Y, 0); lifecycle.Prepare(Capture(), 640);
+            navigation.SetDestination(own, "ship_ocean1", own.X + 10, own.Y, 0); lifecycle.Prepare(Capture(), 640);
             if (inactive == "destroyed") own.Hull = 0;
             if (inactive == "stored") own.IsStored = true;
             if (inactive == "docking") own.IsDocking = true;
@@ -1668,14 +1679,14 @@ static class OverlayChecks
         }
         own.Hull = 100; own.IsInitializing = own.IsStored = own.IsDocking = false; navigation.CancelNavigation(own);
         own.X = own.Y = 320; target.X = 320; target.Y = 325;
-        var cutter = new ShipState { ShipId = "overlay-cutter", ShipName = "Cutter", AreaResRef = "ocean_01", DeckAreaResRef = "cutter", X = 320, Y = 320, AllowsWeapons = false };
+        var cutter = new ShipState { ShipId = "overlay-cutter", ShipName = "Cutter", AreaResRef = "ship_ocean1", DeckAreaResRef = "cutter", X = 320, Y = 320, AllowsWeapons = false };
         registry.Register(cutter);
         var unarmed = NauticalChartProjection.Capture(cutter, navigation, [], [], [], [], [], (_, _) => true);
         unarmed = unarmed with { Tactical = TacticalChartProjection.Capture(unarmed, cutter, null, combat, true) };
         check(!unarmed.Tactical!.WeaponsAvailable && TacticalChartProjection.SectorPoints(unarmed, 640, 0).Count == 0 &&
             !TacticalChartProjection.WeaponLines(unarmed, 640).Any(l => l.Visible), "Unarmed cutters acquire neither filled nor outlined weapon sectors.");
         own.ShipType = ShipType.Pirate; own.HelmsmanPCKey = null;
-        navigation.SetDestination(own, "ocean_01", 420, 320, 0);
+        navigation.SetDestination(own, "ship_ocean1", 420, 320, 0);
         check((await combat.TryNpcAttack(own, target)).Success && Capture().Tactical!.AttackStatus == "RELOADING" && Slate(Values(Capture())) &&
             Slate(Values(Capture(selected: false))), "Real combat cooldown makes sectors slate even when no target is selected.");
         var hiddenTarget = Capture(known: false);

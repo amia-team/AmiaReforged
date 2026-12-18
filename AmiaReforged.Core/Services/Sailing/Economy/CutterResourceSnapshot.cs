@@ -26,8 +26,9 @@ public sealed record CutterResourceSnapshot
             failures.Add($"ocean placeable tag '{slot.PlaceableTag}': expected 1 in '{oceanArea}', found {RepresentationCount}; correct area={RepresentationInShipArea}");
         if (HelmCount != 1 || !HelmInInterior)
             failures.Add($"helm placeable tag '{slot.HelmTag}': expected 1 on its interior, found {HelmCount}; correct area={HelmInInterior}");
-        if (ExitCount != (cabin ? 2 : 1) || DeckExitCount != 1 || cabin && CabinExitCount != 1)
-            failures.Add($"exit placeable tag '{slot.ExitTag}': expected 1 on deck{(cabin ? " and 1 in cabin" : "")}, found total={ExitCount}, deck={DeckExitCount}, cabin={CabinExitCount}");
+        // OFF: ships are no longer left through an exit placeable, so the exit tag is not required.
+        // if (ExitCount != (cabin ? 2 : 1) || DeckExitCount != 1 || cabin && CabinExitCount != 1)
+        //     failures.Add($"exit placeable tag '{slot.ExitTag}': expected 1 on deck{(cabin ? " and 1 in cabin" : "")}, found total={ExitCount}, deck={DeckExitCount}, cabin={CabinExitCount}");
         if (DeckSpawnCount != 1 || !SpawnLocationValid)
             failures.Add($"waypoint tag 'SAILING_DECK_SPAWN' on '{slot.DeckAreaResRef}': expected 1 valid destination, found {DeckSpawnCount}; valid location={SpawnLocationValid}");
         if (!UniqueInteriors) failures.Add($"interior '{slot.DeckAreaResRef}' is assigned to another ship");

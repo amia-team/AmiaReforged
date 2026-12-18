@@ -62,7 +62,7 @@ static class ShipExitChecks
                     !ShipDisembarkRules.DestinationAvailable(destination, 2, true, areas.ContainsArea) &&
                     !ShipDisembarkRules.DestinationAvailable(destination, 1, false, areas.ContainsArea),
                     "Missing/ambiguous area and non-walkable landing reject the same native preflight predicate.");
-                check(!ShipDisembarkRules.DestinationAvailable(destination with { AreaResRef = "ocean_01" }, 1, true, areas.ContainsArea),
+                check(!ShipDisembarkRules.DestinationAvailable(destination with { AreaResRef = "ship_ocean1" }, 1, true, areas.ContainsArea),
                     "Any registered ocean is forbidden as an individual exit destination.");
                 var aboard = new Dictionary<string, HashSet<string>> { [ship.ShipName] = ["captain", "passenger", "other-passenger"] };
                 setRole.Invoke(crew, [ship.ShipName, "captain", ShipCrewRole.Captain]);
@@ -149,7 +149,7 @@ static class ShipExitChecks
         check(ShipDisembarkRules.Resolve(ship, islands.GetIslands(), areas.ContainsArea) == null, "Outside every docking radius, exit remains aboard.");
         ship.X = 90; ship.AreaResRef = "ocean_002";
         check(ShipDisembarkRules.Resolve(ship, islands.GetIslands(), areas.ContainsArea) == null, "Matching coordinates in another ocean cannot reach Southport.");
-        ship.AreaResRef = "ocean_01"; ship.X = float.NaN;
+        ship.AreaResRef = "ship_ocean1"; ship.X = float.NaN;
         check(ShipDisembarkRules.Resolve(ship, islands.GetIslands(), areas.ContainsArea) == null, "Non-finite ship positions cannot disembark.");
         ship.X = 90; ship.IsDocking = true;
         check(ShipDisembarkRules.Resolve(ship, islands.GetIslands(), areas.ContainsArea) == null, "A full-crew docking transition excludes individual exits.");
@@ -160,7 +160,7 @@ static class ShipExitChecks
         check(ShipDisembarkRules.Resolve(ship, islands.GetIslands(), areas.ContainsArea)?.PortId == "southport", "A disabled ship at port does not trap its passengers.");
         ship.Hull = ship.MaximumHull;
         // These overlapping ports/coordinates are test-only fixtures, not claimed world assets.
-        IslandLocation Overlap(string id, float anchor) => new() { Id = id, Name = id, OceanArea = "ocean_01", OceanX = anchor,
+        IslandLocation Overlap(string id, float anchor) => new() { Id = id, Name = id, OceanArea = "ship_ocean1", OceanX = anchor,
             OceanY = 100, DockRadius = 10, LandingArea = "cordor_west", LandingX = 75, LandingY = 45 };
         var alpha = Overlap("alpha", 90); var zeta = Overlap("zeta", 90);
         check(ShipDisembarkRules.Resolve(ship, [zeta, alpha], areas.ContainsArea)?.PortId == "alpha" &&
@@ -168,7 +168,7 @@ static class ShipExitChecks
             "Equal-distance overlapping radii select ordinal port ID independently of enumeration order.");
         var nearer = Overlap("zeta-nearer", 91); var farther = Overlap("alpha-farther", 95);
         check(ShipDisembarkRules.Resolve(ship, [farther, nearer], areas.ContainsArea)?.PortId == "zeta-nearer", "Distance takes priority over port ID.");
-        alpha.LandingArea = "ocean_01";
+        alpha.LandingArea = "ship_ocean1";
         check(ShipDisembarkRules.Resolve(ship, [alpha], areas.ContainsArea) == null, "A misconfigured landfall in any ocean is rejected.");
         alpha.LandingArea = "cordor_west"; alpha.LandingX = float.PositiveInfinity;
         check(ShipDisembarkRules.Resolve(ship, [alpha], areas.ContainsArea) == null, "Invalid landfall coordinates have no fallback ocean exit.");
@@ -193,7 +193,7 @@ static class ShipExitChecks
             "A port misconfigured to another ship's deck cannot bypass boarding consent through individual exit.");
         var accepted = book.ForTarget("target-captain")!; book.Remove(accepted);
         string deck = physical.GetPhysicalShip(accepted.TargetShip.ShipName)!.DeckAreaResRef;
-        check(accepted.TargetShip == target && deck == "sp_cutter_02" && deck != physical.GetPhysicalShip(unrelated.ShipName)!.DeckAreaResRef,
+        check(accepted.TargetShip == target && deck == "ship_sprc2" && deck != physical.GetPhysicalShip(unrelated.ShipName)!.DeckAreaResRef,
             "Existing request identity resolves the explicit second cutter deck, never another encountered deck.");
         var aboard = new Dictionary<string, HashSet<string>> { [source.ShipName] = ["passenger"] };
         var engine = new Engine(source.DeckAreaResRef);

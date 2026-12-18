@@ -32,7 +32,7 @@ public sealed class MerchantTradeRouteService
 route.Waypoints.Add(
     new ShipNavigationWaypoint
     {
-        AreaResRef = "ocean_01",
+        AreaResRef = "ship_ocean1",
         X = 120f,
         Y = 90f,
         Z = 0f,
@@ -43,7 +43,7 @@ route.Waypoints.Add(
 route.Waypoints.Add(
     new ShipNavigationWaypoint
     {
-        AreaResRef = "ocean_01",
+        AreaResRef = "ship_ocean1",
         X = 90f,
         Y = 100f,
         Z = 0f,

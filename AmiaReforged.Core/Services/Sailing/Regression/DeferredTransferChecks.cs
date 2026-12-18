@@ -66,8 +66,8 @@ static class DeferredTransferChecks
         {
             using var persistence = new ShipStatePersistenceService(factory, options: options);
             var storage = new ShipStorageService();
-            ShipState sea = new() { ShipId = "Sea Sprite", ShipName = "Sea Sprite", DeckAreaResRef = "sea_sprite_d2",
-                AreaResRef = "ocean_01", IsStored = true, StoredPortId = "southport" };
+            ShipState sea = new() { ShipId = "Sea Sprite", ShipName = "Sea Sprite", DeckAreaResRef = "ship_ss_d",
+                AreaResRef = "ship_ocean1", IsStored = true, StoredPortId = "southport" };
             check(await persistence.TrySaveState(sea), "Stored pre-transfer Sea Sprite is persisted.");
             Engine engine = new("cordor_west");
             string? aboard = null;
@@ -86,14 +86,14 @@ static class DeferredTransferChecks
                     "Retrieval does not publish storage or membership before engine arrival.");
                 check(!await persistence.TrySaveState(sea), "Checkpoints cannot persist a pending port transition.");
                 SavedShipState previous = (await persistence.LoadState(sea.ShipId))!;
-                var restored = new ShipState { ShipId = sea.ShipId, ShipName = sea.ShipName, DeckAreaResRef = sea.DeckAreaResRef, AreaResRef = "ocean_01" };
+                var restored = new ShipState { ShipId = sea.ShipId, ShipName = sea.ShipName, DeckAreaResRef = sea.DeckAreaResRef, AreaResRef = "ship_ocean1" };
                 check(ShipSnapshotCodec.TryRestore(restored, previous, out _), "Pre-transfer snapshot remains valid.");
                 check(restored.IsStored && restored.StoredPortId == "southport", "An in-flight transfer leaves the durable stored state intact.");
                 engine.Advance(processJump: false);
                 check(!transfer.IsCompleted && engine.Jumps == 1 && commits == 0,
                     "A slow transition may take multiple engine frames without requeueing its teleport.");
                 engine.Advance();
-                check(await transfer && engine.Area == "sea_sprite_d2" && aboard == sea.ShipId && commits == 1 && !sea.IsStored,
+                check(await transfer && engine.Area == "ship_ss_d" && aboard == sea.ShipId && commits == 1 && !sea.IsStored,
                     "Deferred retrieval commits membership and storage exactly once after deck arrival.");
                 check(await persistence.TrySaveState(sea), "Confirmed retrieval persists its active state.");
                 check(ShipSnapshotCodec.TryRestore(restored, (await persistence.LoadState(sea.ShipId))!, out _), "Committed retrieval snapshot remains valid.");
@@ -106,8 +106,8 @@ static class DeferredTransferChecks
             sea.IsStored = true; sea.StoredPortId = "southport";
             int reports = 0;
             Task<bool> timedOut = ShipTransferTransaction.ExecuteAsync([
-                (() => failed.Move("sea_sprite_d2", maximumFrames: 2), () => failed.Move("cordor_west", rollback: true),
-                    () => failed.Require("sea_sprite_d2"))], () => { sea.IsStored = false; commits++; }, _ => reports++);
+                (() => failed.Move("ship_ss_d", maximumFrames: 2), () => failed.Move("cordor_west", rollback: true),
+                    () => failed.Require("ship_ss_d"))], () => { sea.IsStored = false; commits++; }, _ => reports++);
             failed.Advance(false); failed.Advance(false);
             check(reports == 1, "The triggering failure is logged before awaiting native rollback, preserving return-to-deck diagnostics.");
             check(!timedOut.IsCompleted && failed.Cancellations == 1 && sea.IsStored && commits == 1,
@@ -173,6 +173,21 @@ static class DeferredTransferChecks
         check(!arrival.IsCompleted, "Even a same-area/immediate native change yields a frame before confirmation.");
         immediate.Advance(); await arrival;
         check(immediate.Frames == 1, "An immediate valid arrival completes after exactly one engine frame.");
+        // Slow loading screen: in no area at the destination spot for longer than the frame limit.
+        int slowFrames = 0;
+        bool slowResult = await ShipTransferTransaction.AwaitArrivalAsync(() => { slowFrames++; return Task.CompletedTask; },
+            () => slowFrames > 20, () => { }, maximumFrames: 3, loading: () => slowFrames <= 20);
+        check(slowResult && slowFrames == 21, "A slow load keeps waiting past the frame limit and confirms arrival when it finishes.");
+        bool loadTimedOut = await ShipTransferTransaction.AwaitArrivalAsync(() => Task.CompletedTask, () => false, () => { },
+            maximumFrames: 3, loading: () => true, loadingTimeout: TimeSpan.Zero);
+        check(!loadTimedOut, "A player still loading at the limit is accepted as arriving, never rolled back.");
+        bool neverMoved = false;
+        try { await ShipTransferTransaction.AwaitArrivalAsync(() => Task.CompletedTask, () => false, () => { }, maximumFrames: 3, loading: () => false); }
+        catch (TimeoutException) { neverMoved = true; }
+        check(neverMoved, "A move that never happened (not loading, not arrived) still fails and rolls back.");
+        check(ShipTransferTransaction.LoadingAtDestination(true, 1.1f) && !ShipTransferTransaction.LoadingAtDestination(false, 0) &&
+              !ShipTransferTransaction.LoadingAtDestination(true, 40) && !ShipTransferTransaction.LoadingAtDestination(true, float.NaN),
+            "Loading counts only in no area at the destination spot.");
         await MultiplayerChecks(check);
     }
 
@@ -181,9 +196,9 @@ static class DeferredTransferChecks
         var now = DateTime.UtcNow;
         var islands = new IslandService(); var areas = new SailingAreaService();
         var ship = new ShipState { ShipId = "party-ship", ShipName = "party-ship", DeckAreaResRef = "deck",
-            AreaResRef = "ocean_01", X = 120, Y = 90 };
+            AreaResRef = "ship_ocean1", X = 120, Y = 90 };
         var landfall = ShipDisembarkRules.Resolve(ship, islands.GetIslands(), areas.ContainsArea);
-        check(landfall is { PortId: "driftwood_isle", AreaResRef: "sea_islet1", X: 24, Y: 207, Z: 0 },
+        check(landfall is { PortId: "driftwood_isle", AreaResRef: "ts_islet1", X: 24, Y: 207, Z: 0 },
             "Actual Driftwood configuration resolves its landfall independently of ship deck and boarding requests.");
         check(!ShipTransferTransaction.ArrivalConfirmed(false, false, 0) &&
             !ShipTransferTransaction.ArrivalConfirmed(true, true, 4) &&
@@ -244,7 +259,7 @@ static class DeferredTransferChecks
                         () => ShipCrewLifecycle.TransferMembership(membership, ship.ShipName, null, name));
                     check(reservations.TryReserve([name]) == null, "Repeated exit activation cannot overlap disembark.");
                     engines[name].Advance();
-                    check(await exit && engines[name].Area == "sea_islet1" && engines[name].Jumps == 2 && engines[name].Cancellations == 0,
+                    check(await exit && engines[name].Area == "ts_islet1" && engines[name].Jumps == 2 && engines[name].Cancellations == 0,
                         "Driftwood arrival immediately after party boarding has no rollback or return-to-deck jump.");
                 }
             }
@@ -297,6 +312,10 @@ static class DeferredTransferChecks
         check(party.Contains("if (!s.Consent.CloseConfirmation()) return;") && party.Contains("if (s.Finished) return;"),
             "Native close dispatch uses the tested consent rule, and duplicate completion cannot repeat lifecycle notifications.");
         string physical = File.ReadAllText(Path.Combine(root, "Fleet", "PhysicalShipService.cs"));
+        check(physical.Contains("if (rollback) RefuseRollbackWhileLoading(creature, playerName, transferId);\n        if (rollback) NWScript.ClearAllActions(0);") &&
+              physical.Contains("loading: () => IsLoadingInto(creature, destination)") &&
+              physical.Contains("!HasArrived(creature, destination, sameAreaMove) && !IsLoadingInto(creature, destination)"),
+            "Native moves wait through loading screens and never queue a rollback jump while the player is loading.");
         check(physical.Contains("ShipTransferTransaction.ArrivalConfirmed(creature.Area == destination.Area,") &&
             physical.Contains("entry.Previous.Area == destination.Area") && physical.Contains("HasArrived(creature, destination, sameAreaMove)"),
             "Native polling and final participant validation use the tested cross-area/same-area arrival policy.");

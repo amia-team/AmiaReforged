@@ -42,17 +42,36 @@ public static class ShipTransferTransaction
     }
 
     /// <summary>Queuing an NWN action is not arrival. Always yield at least one engine frame.</summary>
-    public static async Task AwaitArrivalAsync(Func<Task> nextFrame, Func<bool> arrived,
-        Action validate, int maximumFrames = 300, TimeSpan? timeout = null)
+    /// <summary>While a client loads a new area the creature is in no area. If it already stands
+    /// at the destination spot, the server has moved it and only the loading screen remains.</summary>
+    public static bool LoadingAtDestination(bool inNoArea, float distance) =>
+        inNoArea && float.IsFinite(distance) && distance <= 3f;
+
+    public static readonly TimeSpan LoadingTimeout = TimeSpan.FromSeconds(60);
+
+    /// <summary>Returns true on confirmed arrival, false when the player is still loading into the
+    /// destination at the loading limit (accepted as arriving: never jump a loading player back).
+    /// Throws when the move did not happen at all.</summary>
+    public static async Task<bool> AwaitArrivalAsync(Func<Task> nextFrame, Func<bool> arrived,
+        Action validate, int maximumFrames = 300, TimeSpan? timeout = null,
+        Func<bool>? loading = null, TimeSpan? loadingTimeout = null)
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
         TimeSpan limit = timeout ?? TimeSpan.FromSeconds(10);
-        for (int frame = 0; frame < maximumFrames; frame++)
+        TimeSpan loadingLimit = loadingTimeout ?? LoadingTimeout;
+        for (int frame = 0; ; frame++)
         {
             await nextFrame();
             validate();
-            if (arrived()) return;
-            if (clock.Elapsed >= limit) break;
+            if (arrived()) return true;
+            // Was: give up after 10 seconds or 300 frames, even mid-load. A slow loading screen then
+            // triggered a rollback jump into a client that was still loading.
+            if (loading?.Invoke() == true)
+            {
+                if (clock.Elapsed >= loadingLimit) return false;
+                continue;
+            }
+            if (frame + 1 >= maximumFrames || clock.Elapsed >= limit) break;
         }
         throw new TimeoutException("Transfer did not reach its destination area after engine processing.");
     }

@@ -78,7 +78,8 @@ public sealed class ChartDiscoveryService : IDisposable
         foreach (SavedChartDiscovery record in saved)
         {
             if (record.AccountKey != account || !record.IsValid()) continue;
-            bool[,] grid = Grid(account, record.AreaResRef);
+            // Charts saved before the area rename still name the old ocean.
+            bool[,] grid = Grid(account, SailingAreaService.CurrentName(record.AreaResRef)!);
             for (int x = 0; x < 16; x++)
             for (int y = 0; y < 16; y++)
                 if (record.Cells[x * 16 + y] == '1' && !grid[x, y]) { grid[x, y] = true; changed = true; }

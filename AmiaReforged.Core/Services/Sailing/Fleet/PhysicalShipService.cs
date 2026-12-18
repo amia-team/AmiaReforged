@@ -596,8 +596,9 @@ public class PhysicalShipService : IDisposable
         if (_registry.GetShip(shipName) is { } state && CutterRentalFleet.IsCutter(state) && spawns.Length != 1)
         { Log.Warn("Cutter deck requires exactly one SAILING_DECK_SPAWN: ship={0}, deck={1}, found={2}.", shipName, deck.ResRef, spawns.Length); return false; }
         location = spawns.FirstOrDefault()?.Location;
-        Log.Info("Ship boarding destination: ship={0}, deck={1}, spawn={2}.", shipName,
-            deck.ResRef, location == null ? "fallback (43,43,0)" : "SAILING_DECK_SPAWN");
+        // OFF: the combat window checks this every refresh, which flooded the log once a second.
+        //Log.Info("Ship boarding destination: ship={0}, deck={1}, spawn={2}.", shipName,
+        //    deck.ResRef, location == null ? "fallback (43,43,0)" : "SAILING_DECK_SPAWN");
         // Reuse the original boarding coordinates when no waypoint is present.
         // Retrieval and consensual boarding must use the same existing entry policy.
         location ??= Location.Create(deck, new System.Numerics.Vector3(DeckSpawnX, DeckSpawnY, DeckSpawnZ), DeckSpawnRotation);
@@ -701,13 +702,26 @@ public class PhysicalShipService : IDisposable
 
     private static void RequireArrival(NwCreature creature, Location destination, bool sameAreaMove)
     {
-        if (!HasArrived(creature, destination, sameAreaMove))
+        // A player still on the loading screen at the destination spot counts as arrived.
+        if (!HasArrived(creature, destination, sameAreaMove) && !IsLoadingInto(creature, destination))
             throw new InvalidOperationException("Transfer did not reach its destination area.");
     }
 
     private static bool HasArrived(NwCreature creature, Location destination, bool sameAreaMove = false) => creature.IsValid &&
         destination.Area is { IsValid: true } && ShipTransferTransaction.ArrivalConfirmed(creature.Area == destination.Area,
             sameAreaMove, System.Numerics.Vector3.Distance(creature.Position, destination.Position));
+
+    private static bool IsLoadingInto(NwCreature creature, Location destination) => creature.IsValid &&
+        ShipTransferTransaction.LoadingAtDestination(creature.Area == null,
+            System.Numerics.Vector3.Distance(creature.Position, destination.Position));
+
+    private static void RefuseRollbackWhileLoading(NwCreature creature, string playerName, string transferId)
+    {
+        // Jumping a player who is mid-load can crash or freeze their client.
+        if (!creature.IsValid || creature.Area != null) return;
+        Log.Warn("Ship transfer rollback skipped: player={0} is loading into another area, transfer={1}.", playerName, transferId);
+        throw new InvalidOperationException("Rollback skipped: the player is still loading into another area.");
+    }
 
     private async Task MoveCreatureAsync(NwPlayer player, NwCreature creature, Location destination,
         System.Action validate, bool rollback, string transferId, System.Action? validateDeparture = null)
@@ -716,6 +730,7 @@ public class PhysicalShipService : IDisposable
         validate();
         ValidateDestination(destination);
         string playerName = player.PlayerName;
+        if (rollback) RefuseRollbackWhileLoading(creature, playerName, transferId);
         string source = creature.Area?.ResRef ?? "<none>";
         string target = destination.Area.ResRef;
         bool sameAreaMove = creature.Area == destination.Area;
@@ -727,13 +742,14 @@ public class PhysicalShipService : IDisposable
         validate();
         validateDeparture?.Invoke();
         ValidateDestination(destination);
+        if (rollback) RefuseRollbackWhileLoading(creature, playerName, transferId);
         if (rollback) NWScript.ClearAllActions(0); // Cancel any unexecuted original jump before returning.
         NWScript.JumpToLocation(destination);
         Log.Info("Ship transfer queued: player={0}, rollback={1}, immediateArea={2}, transfer={3}.", playerName, rollback, creature.Area?.ResRef ?? "<none>", transferId);
-        bool arrived = false;
+        bool arrived = false, loading = false;
         try
         {
-            await ShipTransferTransaction.AwaitArrivalAsync(async () =>
+            arrived = await ShipTransferTransaction.AwaitArrivalAsync(async () =>
             {
                 await NwTask.NextFrame();
                 await NwTask.SwitchToMainThread();
@@ -741,14 +757,14 @@ public class PhysicalShipService : IDisposable
             {
                 validate();
                 ValidateDestination(destination);
-            });
-            arrived = true;
+            }, loading: () => IsLoadingInto(creature, destination));
+            loading = !arrived;
         }
         finally
         {
-            Log.Info("Ship transfer after engine processing: player={0}, rollback={1}, destination={2}, actualArea={3}, actualPosition={4}, confirmed={5}, transfer={6}.",
+            Log.Info("Ship transfer after engine processing: player={0}, rollback={1}, destination={2}, actualArea={3}, actualPosition={4}, confirmed={5}, stillLoading={6}, transfer={7}.",
                 playerName, rollback, target, creature.IsValid ? creature.Area?.ResRef ?? "<none>" : "<invalid creature>",
-                creature.IsValid ? creature.Position.ToString() : "<unavailable>", arrived, transferId);
+                creature.IsValid ? creature.Position.ToString() : "<unavailable>", arrived, loading, transferId);
         }
     }
 

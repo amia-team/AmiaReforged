@@ -24,7 +24,7 @@ public sealed class ChartCourseSession(string viewer, ShipState capturedShip,
     {
         Preview = null; // A second click always replaces the previous proposal, including invalid clicks.
         if (!CanSelect(current, presentAndAuthorized))
-        { message = "You must control this ship's helm aboard an active vessel in ocean_01."; return false; }
+        { message = "You must control this ship's helm aboard an active vessel in ship_ocean1."; return false; }
         if (!viewport.TryUnproject(x, y, out var destination))
         { message = "Choose a point inside the nautical chart."; return false; }
         if (!obstacles.CanMoveTo(capturedShip.AreaResRef, destination.X, destination.Y))
@@ -41,7 +41,7 @@ public sealed class ChartCourseSession(string viewer, ShipState capturedShip,
     {
         var proposal = Preview;
         if (!CanSelect(current, presentAndAuthorized))
-        { Preview = null; message = "Course rejected: you no longer control this ship's helm in ocean_01."; return false; }
+        { Preview = null; message = "Course rejected: you no longer control this ship's helm in ship_ocean1."; return false; }
         if (proposal == null) { message = "Select a destination on the chart first."; return false; }
         // Replan once from the current ship position. A moving ship or changed obstacle configuration
         // must never engage the stale starting leg that was displayed by the preview.

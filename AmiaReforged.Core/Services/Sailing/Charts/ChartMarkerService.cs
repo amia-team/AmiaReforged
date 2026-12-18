@@ -10,7 +10,7 @@ public sealed class ChartMarkerService
    [
      /*   new()
         {
-            AreaResRef = "ocean_01",
+            AreaResRef = "ship_ocean1",
             Sprite = "chart_port",
             X = 50f,
             Y = 20f,
@@ -19,7 +19,7 @@ public sealed class ChartMarkerService
 
         new()
         {
-            AreaResRef = "ocean_01",
+            AreaResRef = "ship_ocean1",
             Sprite = "chart_dock",
             X = 120f,
             Y = 90f

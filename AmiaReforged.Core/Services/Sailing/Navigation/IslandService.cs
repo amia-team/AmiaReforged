@@ -18,19 +18,19 @@ public sealed class IslandService
             Id = "driftwood_isle",
             Name = "Driftwood Isle",
 
-            OceanArea = "ocean_01",
+            OceanArea = "ship_ocean1",
 
             OceanX = 120f,
             OceanY = 90f,
 
             DockRadius = 10f,
 
-            LandingArea = "sea_islet1",
+            LandingArea = "ts_islet1",
             LandingX = 24f,
             LandingY = 207f,
             LandingZ = 0f,
 
-            // Docking needs one placeable with this tag in sea_islet1.
+            // Docking needs one placeable with this tag in ts_islet1.
             ShipyardTag = "driftwood_shipyard"
         },
 
@@ -42,7 +42,7 @@ public sealed class IslandService
             Id = "southport",
             Name = "Southport",
             
-            OceanArea = "ocean_01",
+            OceanArea = "ship_ocean1",
 
             OceanX = 90f,
             OceanY = 100f,

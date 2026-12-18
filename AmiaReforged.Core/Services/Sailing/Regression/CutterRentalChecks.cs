@@ -111,12 +111,12 @@ static class CutterRentalChecks
             check(a.ShipId != b.ShipId && a.DeckAreaResRef != b.DeckAreaResRef && a.MaximumHull == 75 && b.CargoCapacity == 60 &&
                 a.WeaponResRef == "" && !a.AllowsWeapons && !b.AllowsWeapons, "Every slot has its own canonical unarmed ship and interior.");
             check(fleet.Sea.ShipId == "Sea Sprite" && fleet.Sea.RentalPoolId == null && fleet.Sea.Rental == null &&
-                fleet.Sea.WeaponResRef == "ship_catapult" && fleet.Sea.MaximumHull == 100 && fleet.Sea.DeckAreaResRef == "sea_sprite_d2",
+                fleet.Sea.WeaponResRef == "ship_catapult" && fleet.Sea.MaximumHull == 100 && fleet.Sea.DeckAreaResRef == "ship_ss_d",
                 "Sea Sprite stays an ordinary configured ship with its original equipment and interior.");
             check(!ShipRentalService.Available(fleet.Sea, "southport") && ShipAccessService.MayCommand(fleet.Sea, "anyone") &&
                 !ShipAccessService.MayBoard(a, "anyone"), "Communal access remains separate from protected cutter availability.");
             var duplicateShip = new ShipState { ShipId = "test-imposter", ShipName = "Test imposter", DeckAreaResRef = a.DeckAreaResRef,
-                AreaResRef = "ocean_01", DefinitionId = "Cutter", AllowsWeapons = false };
+                AreaResRef = "ship_ocean1", DefinitionId = "Cutter", AllowsWeapons = false };
             check(Throws(() => fleet.Registry.Register(duplicateShip)) && !fleet.Registry.IsCurrent(duplicateShip),
                 "Canonical registry rejects another ship sharing a cutter deck without replacing either instance.");
             check(!new ShipRentalService(fleet.Registry, null!, fleet.Physical, fleet.Ledger, defaults, new IslandService(), fleet.Persistence)
@@ -147,7 +147,7 @@ static class CutterRentalChecks
             check(playerHit.HasNoWeapons && npcHit.HasNoWeapons && !playerHit.Success && b.Hull == 75 &&
                 fleet.Combat.GetCooldownRemaining(a) == TimeSpan.Zero && !fleet.Combat.TryEquipWeapon(a, "ship_catapult") && fleet.Combat.GetWeapon(a).Damage == 0,
                 "Both domain attack entry points and equipment reject an unarmed cutter, even with forged weapon data.");
-            var malformedCutter = new ShipState { ShipName = "Malformed Cutter", DeckAreaResRef = "test_malformed", AreaResRef = "ocean_01",
+            var malformedCutter = new ShipState { ShipName = "Malformed Cutter", DeckAreaResRef = "test_malformed", AreaResRef = "ship_ocean1",
                 DefinitionId = "Cutter", WeaponResRef = "ship_catapult" };
             check((await fleet.Combat.TryAttack(malformedCutter, b, null!)).HasNoWeapons && !fleet.Combat.TryEquipWeapon(malformedCutter, "ship_catapult"),
                 "The Cutter definition itself also blocks weapon attacks/equipment on malformed external state.");
@@ -195,6 +195,18 @@ static class CutterRentalChecks
             var snapshot = ShipSnapshotCodec.Capture(a); var payload = JsonSerializer.Deserialize<ShipSnapshotPayload>(snapshot.SnapshotJson!)!;
             payload.DeckAreaResRef = b.DeckAreaResRef; snapshot.SnapshotJson = JsonSerializer.Serialize(payload);
             check(!ShipSnapshotCodec.TryRestore(a, snapshot, out _) && a.DeckAreaResRef != b.DeckAreaResRef, "A changed persisted deck cannot mutate a configured cutter.");
+            snapshot = ShipSnapshotCodec.Capture(a); payload = JsonSerializer.Deserialize<ShipSnapshotPayload>(snapshot.SnapshotJson!)!;
+            string oldDeck = a.DeckAreaResRef == "ship_sprc1" ? "sp_cutter_01" : "sp_cutter_02";
+            payload.DeckAreaResRef = oldDeck; if (payload.Rental != null) payload.Rental.DeckAreaResRef = oldDeck;
+            snapshot.SnapshotJson = JsonSerializer.Serialize(payload);
+            check(ShipSnapshotCodec.TryRestore(a, snapshot, out _) && a.DeckAreaResRef is "ship_sprc1" or "ship_sprc2" &&
+                  (a.Rental == null || a.Rental.DeckAreaResRef == a.DeckAreaResRef), "A cutter saved under its old deck name restores under the new name.");
+            var oldLease = new ShipRentalRecord { DeckAreaResRef = "SP_CUTTER_02", CabinAreaResRef = "sea_sprite_c" };
+            MaritimeMarketEngine.UseCurrentAreaNames(oldLease);
+            check(oldLease.DeckAreaResRef == "ship_sprc2" && oldLease.CabinAreaResRef == "ship_ss_c" &&
+                  SailingAreaService.CurrentName("sea_islet1") == "ts_islet1" && SailingAreaService.CurrentName("ocean_01") == "ship_ocean1" && SailingAreaService.CurrentName("ship_ocean1") == "ship_ocean1" && SailingAreaService.CurrentName("cordor_west") == "cordor_west" &&
+                  ShipSnapshotCodec.UseCurrentAreaName(new SavedShipState { ShipName = "old", AreaResRef = "ocean_01" })!.AreaResRef == "ship_ocean1",
+                "Old area names translate to the renamed blueprints; other names are unchanged.");
             fleet.Storage.StoreShip(a, "driftwood_isle"); await fleet.Persistence.TrySaveState(a);
             using (var reboot = new Fleet(directory))
             {

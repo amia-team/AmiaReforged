@@ -48,6 +48,9 @@ public sealed class MaritimeLedgerService
                     ?? throw new InvalidDataException("Empty maritime state.");
             }
             _state = saved ?? new() { Markets = _options.Markets.ToDictionary(m => m.PortId, MaritimeMarketEngine.Copy) };
+            foreach (ShipRentalRecord rental in _state.Rentals) MaritimeMarketEngine.UseCurrentAreaNames(rental);
+            foreach (VesselEconomics vessel in _state.Vessels.Values.Where(v => v != null))
+                vessel.RentalArea = SailingAreaService.CurrentName(vessel.RentalArea) ?? "";
             MaritimeMarketEngine.Validate(_state);
             if (saved != null)
             {

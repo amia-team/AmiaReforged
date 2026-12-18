@@ -41,7 +41,7 @@ static class MaritimeChecks
                 .UseInMemoryDatabase("maritime-" + Guid.NewGuid().ToString("N")).Options);
             Ledger = new(persistence, Files, Factory, Options);
             Ship = new() { ShipId = "test-cutter", ShipName = "Test Cutter", DefinitionId = CutterRentalFleet.DefinitionId, AllowsWeapons = false,
-                WeaponResRef = "", DeckAreaResRef = "test_cut_deck", AreaResRef = "ocean_01",
+                WeaponResRef = "", DeckAreaResRef = "test_cut_deck", AreaResRef = "ship_ocean1",
                 IsStored = true, StoredPortId = "southport", RentalPoolId = "southport", CargoCapacity = 50 };
             Registry.Register(Ship);
         }
@@ -131,7 +131,7 @@ static class MaritimeChecks
         using var persistence = new ShipStatePersistenceService(f.Factory, options: new ShipPersistenceOptions { DataDirectory = f.Directory });
         check(await persistence.TrySaveState(f.Ship), "Active retrieved rental checkpoints through the existing ship persistence infrastructure.");
         var restored = new ShipState { ShipId = f.Ship.ShipId, ShipName = "renamed", DefinitionId = CutterRentalFleet.DefinitionId, AllowsWeapons = false,
-            DeckAreaResRef = "test_cut_deck", AreaResRef = "ocean_01" };
+            DeckAreaResRef = "test_cut_deck", AreaResRef = "ship_ocean1" };
         check(ShipSnapshotCodec.TryRestore(restored, (await persistence.LoadState(f.Ship.ShipId))!, out _) && !restored.IsStored &&
             restored.Rental?.RenterAccount == wallet.Account && restored.Rental.RentalId == record.RentalId,
             "Ship restart restoration keeps active storage state, stable rental identity and account even with changed display name.");
@@ -208,8 +208,8 @@ static class MaritimeChecks
         check(economicReload.Snapshot().Markets["southport"].Goods["grain"].Stock == stock - 20 && marketFixture.Ship.Cargo.Single().Quantity == 20,
             "Market inventories and ship cargo survive an economic restart without default resets.");
         var merchantState = marketFixture.Ledger.Snapshot();
-        var merchant = new ShipState { ShipId = "Golden Gull", ShipName = "Golden Gull", ShipType = ShipType.Merchant, DeckAreaResRef = "golden_gull_d2",
-            AreaResRef = "ocean_01", CargoCapacity = 120, MerchantGold = 1000, IsInPort = true, CurrentTradePortId = "southport", PortDepartureTime = now.AddSeconds(30) };
+        var merchant = new ShipState { ShipId = "Golden Gull", ShipName = "Golden Gull", ShipType = ShipType.Merchant, DeckAreaResRef = "ship_gg_d",
+            AreaResRef = "ship_ocean1", CargoCapacity = 120, MerchantGold = 1000, IsInPort = true, CurrentTradePortId = "southport", PortDepartureTime = now.AddSeconds(30) };
         merchant.Cargo.Add(new() { ItemId = "timber", Quantity = 50 }); merchantState.Vessels[merchant.ShipId] = MaritimeMarketEngine.Capture(merchant);
         int beforeTimber = merchantState.Markets["southport"].Goods["timber"].Stock;
         check(MerchantTradeService.NpcArrival(merchantState, merchant, "southport", "driftwood", 1, now, f.Options), "NPC merchant processes a new, explicit route arrival.");
@@ -242,7 +242,7 @@ static class MaritimeChecks
         using var durable = new Fixture(); await durable.Initialize(); Wallet durablePayer = new(); var durableAgreement = Agreement(durable, durablePayer);
         var oldStoredSnapshot = ShipSnapshotCodec.Capture(durable.Ship);
         await Reserve(durable, durableAgreement); await Activate(durable, durableAgreement, durablePayer);
-        var staleShip = new ShipState { ShipId = durable.Ship.ShipId, ShipName = durable.Ship.ShipName, DeckAreaResRef = durable.Ship.DeckAreaResRef, AreaResRef = "ocean_01" };
+        var staleShip = new ShipState { ShipId = durable.Ship.ShipId, ShipName = durable.Ship.ShipName, DeckAreaResRef = durable.Ship.DeckAreaResRef, AreaResRef = "ship_ocean1" };
         ShipSnapshotCodec.TryRestore(staleShip, oldStoredSnapshot, out _);
         var staleRegistry = new ShipRegistryService(); staleRegistry.Register(staleShip);
         var recovered = new MaritimeLedgerService(new ShipPersistenceOptions { DataDirectory = durable.Directory }, durable.Files, durable.Factory, durable.Options);
@@ -308,7 +308,7 @@ static class MaritimeChecks
         check(owedReboot.Ready && owedReboot.HasRecovery && owed.Ship.IsStored && owed.Ship.Rental?.GoldOwed == 300,
             "Restart preserves the refund obligation and stored recovery state without replaying a charge/refund.");
         var wealthy = new ShipState { ShipId = "wealthy", ShipName = "wealthy", ShipType = ShipType.Merchant,
-            DeckAreaResRef = "deck", AreaResRef = "ocean_01", CargoCapacity = 120, MerchantGold = int.MaxValue - 9 };
+            DeckAreaResRef = "deck", AreaResRef = "ship_ocean1", CargoCapacity = 120, MerchantGold = int.MaxValue - 9 };
         wealthy.Cargo.Add(new() { ItemId = "timber", Quantity = 50 });
         var wealthState = f.Ledger.Snapshot(); wealthState.Vessels[wealthy.ShipId] = MaritimeMarketEngine.Capture(wealthy);
         MerchantTradeService.NpcArrival(wealthState, wealthy, "southport", "driftwood", 1, now, f.Options);
@@ -339,8 +339,8 @@ static class MaritimeChecks
         check(!ShipRentalService.Available(absent.Ship, "missing") && new IslandService().GetIslandByShipyardTag("driftwood_shipyard")?.Id == "driftwood_isle",
             "Invalid rental ports fail eligibility; Driftwood has its own shipyard.");
         var ports = new IslandService().GetIslands().ToDictionary(i => i.Id);
-        ShipState communal = new() { ShipId = "communal", ShipName = "communal", DeckAreaResRef = "deck", AreaResRef = "ocean_01" };
-        ShipState cutter = new() { ShipId = "cutter", ShipName = "cutter", DeckAreaResRef = "deck", AreaResRef = "ocean_01",
+        ShipState communal = new() { ShipId = "communal", ShipName = "communal", DeckAreaResRef = "deck", AreaResRef = "ship_ocean1" };
+        ShipState cutter = new() { ShipId = "cutter", ShipName = "cutter", DeckAreaResRef = "deck", AreaResRef = "ship_ocean1",
             DefinitionId = CutterRentalFleet.DefinitionId, RentalPoolId = "southport" };
         check(ports.Values.All(p => ShipPortService.AcceptsStorage(communal, p)), "Communal ships can dock at both ports.");
         check(CutterRentalFleet.IsCutter(cutter) && ports.Values.All(p => ShipPortService.AcceptsStorage(cutter, p)),
@@ -360,7 +360,7 @@ static class MaritimeChecks
         DateTime now = DateTime.UtcNow;
         bool May(ShipState ship, string account, double hours = 0) => MerchantTradeService.MayTradeCargo(ship, account, now.AddHours(hours), 24);
         using var f = new Fixture(); await f.Initialize();
-        var shared = new ShipState { ShipId = "shared", ShipName = "shared", DeckAreaResRef = "shared_deck", AreaResRef = "ocean_01", CargoCapacity = 50 };
+        var shared = new ShipState { ShipId = "shared", ShipName = "shared", DeckAreaResRef = "shared_deck", AreaResRef = "ship_ocean1", CargoCapacity = 50 };
         f.Registry.Register(shared); Wallet wallet = new();
         async Task Trade(int quantity, bool buys) => check((await f.Ledger.ExecuteAsync([shared], s =>
         {
@@ -370,7 +370,7 @@ static class MaritimeChecks
         check(May(shared, "A") && May(shared, "B"), "Anyone can start trading with an empty shared ship.");
         await Trade(20, true);
         check(May(shared, wallet.Account) && !May(shared, "thief") && !May(shared, "thief", 23.9) && May(shared, "thief", 24), "Only the buyer can trade the cargo until the claim runs out.");
-        var restarted = new ShipState { ShipId = "shared", ShipName = "shared", DeckAreaResRef = "shared_deck", AreaResRef = "ocean_01", CargoCapacity = 50 };
+        var restarted = new ShipState { ShipId = "shared", ShipName = "shared", DeckAreaResRef = "shared_deck", AreaResRef = "ship_ocean1", CargoCapacity = 50 };
         var registry = new ShipRegistryService(); registry.Register(restarted);
         var reboot = new MaritimeLedgerService(new ShipPersistenceOptions { DataDirectory = f.Directory }, f.Files, f.Factory, f.Options); await reboot.InitializeAsync(registry);
         check(restarted.Cargo.Single().Quantity == 20 && !May(restarted, "thief") && May(restarted, wallet.Account), "The claim survives a restart with its cargo.");
@@ -390,7 +390,7 @@ static class MaritimeChecks
         double Income(int ships, out int lowest)
         {
             var state = new MaritimeEconomyState { Markets = options.Markets.ToDictionary(m => m.PortId, MaritimeMarketEngine.Copy) };
-            var gull = new ShipState { ShipId = "gull", ShipName = "gull", DeckAreaResRef = "deck", AreaResRef = "ocean_01", ShipType = ShipType.Merchant, CargoCapacity = 120 };
+            var gull = new ShipState { ShipId = "gull", ShipName = "gull", DeckAreaResRef = "deck", AreaResRef = "ship_ocean1", ShipType = ShipType.Merchant, CargoCapacity = 120 };
             state.Vessels["gull"] = new() { ShipId = "gull", MerchantGold = 1000 };
             for (int i = 0; i < ships; i++) state.Vessels["p" + i] = new() { ShipId = "p" + i };
             DateTime start = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc); long gold = 0; lowest = int.MaxValue;
@@ -498,7 +498,7 @@ static class MaritimeChecks
     }
     static async Task CrewChecks(Action<bool, string> check)
     {
-        var ship = new ShipState { ShipId = "A", ShipName = "A", DeckAreaResRef = "deck", AreaResRef = "ocean_01",
+        var ship = new ShipState { ShipId = "A", ShipName = "A", DeckAreaResRef = "deck", AreaResRef = "ship_ocean1",
             HelmsmanPCKey = "captain", Underway = true, IsNavigating = true };
         Dictionary<string, HashSet<string>> aboard = new() { ["A"] = ["captain", "passenger", "crew", "other-passenger"] };
         check(!ShipCrewLifecycle.ReleaseOwnHelm(ship, "passenger") && ship.HelmsmanPCKey == "captain" && ship.Underway,
@@ -521,7 +521,7 @@ static class MaritimeChecks
             !ShipCrewLifecycle.MatchesExit("B", "A", "deck", "deck", "deck", "cabin") &&
             !ShipCrewLifecycle.MatchesExit("A", "A", "deck", "unrelated", "deck", "cabin"), "Exit context checks membership, current deck/cabin and clicked object's area instead of selecting the first duplicated tag.");
         var combat = new ShipTargetSelection(); var sailing = new ShipTargetSelection();
-        var target = new ShipState { ShipId = "B", ShipName = "B", DeckAreaResRef = "other", AreaResRef = "ocean_01" };
+        var target = new ShipState { ShipId = "B", ShipName = "B", DeckAreaResRef = "other", AreaResRef = "ship_ocean1" };
         combat.Refresh("captain", ship, [target]); combat.Select("captain", ship, 0, [target]);
         combat.Refresh("passenger", ship, [target]); combat.Select("passenger", ship, 0, [target]);
         sailing.Refresh("captain", ship, [target]); sailing.Select("captain", ship, 0, [target]);

@@ -26,6 +26,23 @@ public class SailingAreaService
     public static bool IsRetired(string? areaResRef) =>
         areaResRef?.ToLowerInvariant() is "ocean_002" or "ocean_003" or "ocean_004" or "ocean_005";
 
+    // Area blueprints renamed on 2026-12-17. Saved ships, rentals and older config files
+    // may still hold an old name; it is translated to the new one when read.
+    private static readonly Dictionary<string, string> RenamedAreas = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["sp_cutter_01"] = "ship_sprc1", ["sp_cutter_02"] = "ship_sprc2",
+        ["sea_sprite_d2"] = "ship_ss_d", ["sea_sprite_c"] = "ship_ss_c",
+        ["black_pearl_d2"] = "ship_bp_d", ["black_pearl_c"] = "ship_bp_c",
+        ["golden_gull_d2"] = "ship_gg_d", ["golden_gull_c"] = "ship_gg_c",
+        ["stormrunner_d2"] = "ship_sr_d", ["stormrunner_c"] = "ship_sr_c",
+        ["sea_islet1"] = "ts_islet1",
+        ["ocean_01"] = "ship_ocean1"
+    };
+
+    /// <summary>Returns the current name of an area, translating an old blueprint name.</summary>
+    public static string? CurrentName(string? areaResRef) =>
+        areaResRef != null && RenamedAreas.TryGetValue(areaResRef, out string? renamed) ? renamed : areaResRef;
+
     public SailingAreaService()
     {
         RegisterSailingAreas();
@@ -43,7 +60,7 @@ public class SailingAreaService
     {
         SailingArea ocean01 = new()
         {
-            AreaResRef = "ocean_01",
+            AreaResRef = "ship_ocean1",
 
             MinX = AreaMinX,
             MaxX = AreaMaxX,
@@ -51,7 +68,7 @@ public class SailingAreaService
             MinY = AreaMinY,
             MaxY = AreaMaxY,
 
-            // OFF: no neighbouring areas, so every edge of ocean_01 is the edge of the map.
+            // OFF: no neighbouring areas, so every edge of ship_ocean1 is the edge of the map.
 /*
             NorthAreaResRef = "ocean_005",
             SouthAreaResRef = "ocean_004",
@@ -59,28 +76,28 @@ public class SailingAreaService
             WestAreaResRef = "ocean_003",
 
             NorthEntry = CreateLocation(
-                "ocean_01",
+                "ship_ocean1",
                 80.0f,
                 635.0f),
 
             SouthEntry = CreateLocation(
-                "ocean_01",
+                "ship_ocean1",
                 80.0f,
                 5.0f),
 
             EastEntry = CreateLocation(
-            "ocean_01",
+            "ship_ocean1",
              640.0f,
                 80.0f),
 
             WestEntry = CreateLocation(
-            "ocean_01",
+            "ship_ocean1",
                 0.0f,
                  80.0f),
 */
         };
 
-        // OFF: only ocean_01 is used. See SAILING_RULES.md before turning these back on.
+        // OFF: only ship_ocean1 is used. See SAILING_RULES.md before turning these back on.
 /*
         SailingArea ocean02 = new()
         {
@@ -92,7 +109,7 @@ public class SailingAreaService
             MinY = AreaMinY,
             MaxY = AreaMaxY,
 
-            WestAreaResRef = "ocean_01",
+            WestAreaResRef = "ship_ocean1",
 
             WestEntry = CreateLocation(
     "ocean_002",
@@ -110,7 +127,7 @@ public class SailingAreaService
             MinY = AreaMinY,
             MaxY = AreaMaxY,
 
-            EastAreaResRef = "ocean_01",
+            EastAreaResRef = "ship_ocean1",
 
 EastEntry = CreateLocation(
     "ocean_003",
@@ -128,7 +145,7 @@ EastEntry = CreateLocation(
             MinY = AreaMinY,
             MaxY = AreaMaxY,
 
-            NorthAreaResRef = "ocean_01",
+            NorthAreaResRef = "ship_ocean1",
 
 NorthEntry = CreateLocation(
     "ocean_004",
@@ -146,7 +163,7 @@ NorthEntry = CreateLocation(
             MinY = AreaMinY,
             MaxY = AreaMaxY,
 
-            SouthAreaResRef = "ocean_01",
+            SouthAreaResRef = "ship_ocean1",
 
 SouthEntry = CreateLocation(
     "ocean_005",
@@ -178,7 +195,7 @@ SouthEntry = CreateLocation(
 
         //Log.Info(
             //"Sailing areas registered: " +
-            //"ocean_01, ocean_002, ocean_003, " +
+            //"ship_ocean1, ocean_002, ocean_003, " +
             //"ocean_004, ocean_005.");
     }
 
