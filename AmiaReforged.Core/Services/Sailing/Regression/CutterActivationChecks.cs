@@ -25,8 +25,15 @@ static class CutterActivationChecks
             development = new();
             check(development.RentalsEnabled && development.RentalVessels.Count == 2,
                 "The actual loader enables two slots from the provided development configuration.");
-            check(!defaults.RentalsEnabled && defaults.Markets.Select(m => m.PortId).SequenceEqual(development.Markets.Select(m => m.PortId)),
-                "Development activation does not enable production defaults or replace maritime ports.");
+            // check(!defaults.RentalsEnabled && defaults.Markets.Select(m => m.PortId).SequenceEqual(development.Markets.Select(m => m.PortId)),
+            //     "Development activation does not enable production defaults or replace maritime ports.");
+            check(defaults.RentalsEnabled && defaults.Markets.Select(m => m.PortId).SequenceEqual(development.Markets.Select(m => m.PortId)),
+                "Rentals are on by default with no variable, and development activation does not replace maritime ports.");
+            Environment.SetEnvironmentVariable("AMIA_SAILING_MARITIME_CONFIG", null);
+            Environment.SetEnvironmentVariable("AMIA_SAILING_RENTALS_ENABLED", "false");
+            check(!new MaritimeOptions().RentalsEnabled, "AMIA_SAILING_RENTALS_ENABLED=false still turns rentals off.");
+            Environment.SetEnvironmentVariable("AMIA_SAILING_RENTALS_ENABLED", "true");
+            check(new MaritimeOptions().RentalsEnabled, "AMIA_SAILING_RENTALS_ENABLED=true still turns rentals on.");
         }
         finally
         {

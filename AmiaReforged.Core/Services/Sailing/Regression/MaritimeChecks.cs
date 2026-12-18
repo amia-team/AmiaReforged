@@ -60,7 +60,9 @@ static class MaritimeChecks
     {
         using var f = new Fixture(); await f.Initialize();
         check(f.Ledger.Ready && !f.Ledger.HasRecovery, "Fresh maritime store initializes validated markets and vessel economics.");
-        check(!f.Options.RentalsEnabled, "Paid rentals are opt-in until live transfer/resource validation; communal fleet is preserved by default.");
+        // check(!f.Options.RentalsEnabled, "Paid rentals are opt-in until live transfer/resource validation; communal fleet is preserved by default.");
+        check(f.Options.RentalsEnabled == (Environment.GetEnvironmentVariable("AMIA_SAILING_RENTALS_ENABLED") != "false"),
+            "Paid rentals are on by default unless AMIA_SAILING_RENTALS_ENABLED is false.");
         var state = f.Ledger.Snapshot();
         check(state.Markets.Count == 2 && state.Markets["driftwood"].IslandId == "driftwood_isle", "Only verified configured markets are seeded, with explicit storage-island mapping.");
         check(MaritimeMarketEngine.Prices(state.Markets["southport"].Goods["grain"]).Buy == 8 &&

@@ -29,7 +29,9 @@ public sealed class RentalVesselOption
 public sealed class MaritimeOptions
 {
     public HostileBoardingOptions HostileBoarding { get; set; } = new();
-    public bool RentalsEnabled { get; set; } = Environment.GetEnvironmentVariable("AMIA_SAILING_RENTALS_ENABLED") == "true";
+    // Rentals used to be off unless the variable said "true". They are now on unless it says "false".
+    // public bool RentalsEnabled { get; set; } = Environment.GetEnvironmentVariable("AMIA_SAILING_RENTALS_ENABLED") == "true";
+    public bool RentalsEnabled { get; set; } = Environment.GetEnvironmentVariable("AMIA_SAILING_RENTALS_ENABLED") != "false";
     public List<RentalVesselOption> RentalVessels { get; set; } = CutterRentalFleet.DefaultSlots();
     public int MarketAdjustmentSeconds { get; set; } = 300;
     public int MaximumQuantity { get; set; } = 1000;
