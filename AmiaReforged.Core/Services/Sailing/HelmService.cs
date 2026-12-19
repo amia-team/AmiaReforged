@@ -756,7 +756,7 @@ public class HelmService : IDisposable
             { player.SendServerMessage("This vessel is unarmed and cannot make ship weapon attacks. Ship spellcasting follows the normal caster rules."); return; }
             if (result.IsNotAuthorized || result.InvalidAttacker || result.AttackerDisabled)
             {
-                player.SendServerMessage(result.IsNotAuthorized ? "Only the aboard captain may operate weapons." : "Your ship cannot attack in its current state.");
+                player.SendServerMessage(result.IsNotAuthorized ? "You must be aboard this ship, on its deck or in its cabin, to operate its weapons." : "Your ship cannot attack in its current state.");
                 return;
             }
 

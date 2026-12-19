@@ -239,6 +239,9 @@ public class ShipCombatService
     // Combat Authorization
     // ---------------------------------------------------------------------
 
+    /// <summary>Anyone on the ship's crew list (captain, crew or passenger) who is physically aboard may fire.</summary>
+    public static bool WeaponStationOpen(ShipCrewRole? role, bool presentAboard) => role != null && presentAboard;
+
     public bool CanOperateWeapons(
         string shipName,
         NwPlayer player) => CanOperateWeapons(shipName, _registry.GetShip(shipName), player);
@@ -265,8 +268,10 @@ public class ShipCombatService
             return false;
         }
 
-        if (role != ShipCrewRole.Captain || !_shipCrewService.IsPlayerPresent(shipName, player) ||
-            ship?.HelmsmanPCKey != player.PlayerName)
+        // Weapons used to be captain-at-the-helm only; any crew member on the deck or in the cabin may now fire.
+        // if (role != ShipCrewRole.Captain || !_shipCrewService.IsPlayerPresent(shipName, player) ||
+        //     ship?.HelmsmanPCKey != player.PlayerName)
+        if (!WeaponStationOpen(role, _shipCrewService.IsPlayerPresent(shipName, player)))
         {
             //Log.Info(
                 //$"Combat access denied: " +

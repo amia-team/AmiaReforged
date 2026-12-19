@@ -1175,6 +1175,11 @@ static class TacticalChartChecks
         var authorization = typeof(ShipCombatService).GetMethod("CanOperateWeapons", [typeof(ShipState), typeof(Anvil.API.NwPlayer)])!;
         check(!Calls(authorization).Any(m => m.DeclaringType == typeof(ShipRegistryService) && m.Name == "GetShip"),
             "Tactical authorization uses canonical identity without a global name lookup.");
+        check(ShipCombatService.WeaponStationOpen(ShipCrewRole.Captain, true) && ShipCombatService.WeaponStationOpen(ShipCrewRole.Crew, true) &&
+              ShipCombatService.WeaponStationOpen(ShipCrewRole.Passenger, true),
+            "Any crew member aboard may operate the combat station, not only the captain at the helm.");
+        check(!ShipCombatService.WeaponStationOpen(ShipCrewRole.Crew, false) && !ShipCombatService.WeaponStationOpen(null, true),
+            "Players off the ship, or not on its crew list, still cannot fire its weapons.");
     }
 
     private static IEnumerable<System.Reflection.MethodBase> Calls(System.Reflection.MethodInfo method)
