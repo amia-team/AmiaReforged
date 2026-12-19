@@ -1120,8 +1120,11 @@ public class HelmService : IDisposable
     private async Task DockShip(string shipName, NwPlayer player)
     {
         ShipState? ship = GetShip(shipName);
-        if (ship != null && !await _ports.DockAsync(ship, player) && player.IsValid)
-            player.SendServerMessage("Your ship cannot dock here.");
+        // if (ship != null && !await _ports.DockAsync(ship, player) && player.IsValid)
+        //     player.SendServerMessage("Your ship cannot dock here.");
+        string? reason = null;
+        if (ship != null && !await _ports.DockAsync(ship, player, r => reason = r) && player.IsValid)
+            player.SendServerMessage(reason ?? "Your ship cannot dock here.");
     }
     //boarding
     private void BoardShip(string shipName, NwPlayer? player)

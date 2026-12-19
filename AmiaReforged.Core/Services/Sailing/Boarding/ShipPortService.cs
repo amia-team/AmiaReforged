@@ -121,17 +121,44 @@ public sealed class ShipPortService : IDisposable
     public static bool AcceptsStorage(ShipState ship, IslandLocation island) =>
         !string.IsNullOrWhiteSpace(island.ShipyardTag);
 
-    public async Task<bool> DockAsync(ShipState ship, NwPlayer player)
+    /// <summary>The first reason docking is refused, in the order the helmsman can fix them; null when docking may start.</summary>
+    public static string? DockRefusal(bool mayCommand, bool shipReady, bool isHelmsman, bool aboard, bool nearPort,
+        bool portHasShipyard, bool landingReady, string? portName) =>
+        !shipReady ? "The ship cannot dock right now: it is busy, disabled or not at sea." :
+        !mayCommand || !isHelmsman ? "Only the helmsman can dock the ship. Take the helm first." :
+        !aboard ? "You must be on the ship's deck or in its cabin to dock." :
+        !nearPort ? "You are too far from a port to dock. Sail closer to the harbor." :
+        !portHasShipyard ? $"{portName ?? "This port"} has no shipyard, so the ship cannot be stored here." :
+        !landingReady ? $"{portName ?? "This port"}'s landing or shipyard is missing from the module. Please tell a DM." :
+        null;
+
+    public const string DockTransferRefusal = "Docking was interrupted because a crew member could not be moved. The ship stays at sea; try again.";
+
+    public async Task<bool> DockAsync(ShipState ship, NwPlayer player, Action<string>? refused = null)
     {
-        if ((access != null && !access.CanCommand(ship, player)) || !registry.IsCurrent(ship) || !ship.IsActiveWorld || ship.IsDisabled || ship.IsEconomyBusy ||
-            ship.HelmsmanPCKey != player.PlayerName || !physical.IsPlayerPresent(ship.ShipName, player)) return false;
+        // Old combined checks, kept for reference; the same checks now run through DockRefusal so the helmsman is told why.
+        // if ((access != null && !access.CanCommand(ship, player)) || !registry.IsCurrent(ship) || !ship.IsActiveWorld || ship.IsDisabled || ship.IsEconomyBusy ||
+        //     ship.HelmsmanPCKey != player.PlayerName || !physical.IsPlayerPresent(ship.ShipName, player)) return false;
+        // IslandLocation? island = islands.GetNearestIsland(ship);
+        // if (island == null || MathF.Sqrt(MathF.Pow(ship.X - island.OceanX, 2) + MathF.Pow(ship.Y - island.OceanY, 2)) > island.DockRadius ||
+        //     !AcceptsStorage(ship, island)) return false;
+        // NwArea? landing = NwModule.Instance.Areas.FirstOrDefault(a => a.ResRef == island.LandingArea);
+        // if (landing == null || !landing.IsValid ||
+        //     !NwObject.FindObjectsWithTag<NwPlaceable>(island.ShipyardTag).Any(p => p.IsValid &&
+        //         string.Equals(p.Area?.ResRef, island.LandingArea, StringComparison.OrdinalIgnoreCase))) return false;
         IslandLocation? island = islands.GetNearestIsland(ship);
-        if (island == null || MathF.Sqrt(MathF.Pow(ship.X - island.OceanX, 2) + MathF.Pow(ship.Y - island.OceanY, 2)) > island.DockRadius ||
-            !AcceptsStorage(ship, island)) return false;
-        NwArea? landing = NwModule.Instance.Areas.FirstOrDefault(a => a.ResRef == island.LandingArea);
-        if (landing == null || !landing.IsValid ||
-            !NwObject.FindObjectsWithTag<NwPlaceable>(island.ShipyardTag).Any(p => p.IsValid &&
-                string.Equals(p.Area?.ResRef, island.LandingArea, StringComparison.OrdinalIgnoreCase))) return false;
+        bool nearPort = island != null && MathF.Sqrt(MathF.Pow(ship.X - island.OceanX, 2) + MathF.Pow(ship.Y - island.OceanY, 2)) <= island.DockRadius;
+        bool hasShipyard = nearPort && AcceptsStorage(ship, island!);
+        NwArea? landing = hasShipyard ? NwModule.Instance.Areas.FirstOrDefault(a => a.ResRef == island!.LandingArea) : null;
+        bool landingReady = landing != null && landing.IsValid &&
+            NwObject.FindObjectsWithTag<NwPlaceable>(island!.ShipyardTag).Any(p => p.IsValid &&
+                string.Equals(p.Area?.ResRef, island.LandingArea, StringComparison.OrdinalIgnoreCase));
+        string? refusal = DockRefusal(access == null || access.CanCommand(ship, player),
+            registry.IsCurrent(ship) && ship.IsActiveWorld && !ship.IsDisabled && !ship.IsEconomyBusy,
+            ship.HelmsmanPCKey == player.PlayerName, physical.IsPlayerPresent(ship.ShipName, player),
+            nearPort, hasShipyard, landingReady, island?.Name);
+        if (refusal != null) { refused?.Invoke(refusal); return false; }
+        if (island == null || landing == null) return false; // Unreachable: DockRefusal covered both.
         Location destination = Location.Create(landing, new System.Numerics.Vector3(island.LandingX, island.LandingY, island.LandingZ), 0);
         bool underway = ship.Underway, navigating = ship.IsNavigating;
         string? course = ship.DestinationAreaResRef, storedPort = ship.StoredPortId;
@@ -147,7 +174,7 @@ public sealed class ShipPortService : IDisposable
                 () => registry.IsCurrent(ship) && ship.IsDocking && !ship.IsStored && !ship.IsDisabled &&
                     ship.HelmsmanPCKey == player.PlayerName && ship.AreaResRef == island.OceanArea &&
                     MathF.Sqrt(MathF.Pow(ship.X - island.OceanX, 2) + MathF.Pow(ship.Y - island.OceanY, 2)) <= island.DockRadius);
-            if (!transferred) return false;
+            if (!transferred) { refused?.Invoke(DockTransferRefusal); return false; }
             navigation.CancelNavigation(ship);
             boarding.CancelShip(ship);
             ship.HelmsmanPCKey = null;

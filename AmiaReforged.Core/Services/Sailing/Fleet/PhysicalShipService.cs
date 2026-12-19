@@ -428,6 +428,16 @@ public class PhysicalShipService : IDisposable
         System.Action beforeCommit, Func<bool> validateShip)
     {
         if (_disposed || destination.Area is not { IsValid: true } || !validateShip()) return false;
+        // A crew member who left some other way (DM jump, respawn, teleport) must not block docking. The fleet tick
+        // does the same cleanup once a second; this closes the gap. Players still loading or mid-transfer are kept.
+        foreach (string name in GetPlayersAboard(shipName))
+        {
+            NwPlayer? listed = NwModule.Instance.Players.FirstOrDefault(p => p.IsValid && p.PlayerName == name);
+            NwCreature? body = listed?.ControlledCreature;
+            if (listed != null && DropFromDockingCrew(IsTransferPending(name), body is { IsValid: true }, body?.Area == null,
+                    IsPlayerPresent(shipName, listed)))
+                RemovePlayerAboard(shipName, listed);
+        }
         var participants = new List<(NwPlayer Player, NwCreature Creature, Location Previous)>();
         foreach (string name in GetPlayersAboard(shipName))
         {
@@ -527,6 +537,10 @@ public class PhysicalShipService : IDisposable
                     (float)ShipActionRules.HeadingDegrees(ship.Heading));
         }
     }
+
+    /// <summary>A listed crew member is dropped before docking only when they are online, settled in an area, and not aboard.</summary>
+    public static bool DropFromDockingCrew(bool transferPending, bool hasCharacter, bool loading, bool present) =>
+        !transferPending && hasCharacter && !loading && !present;
 
     public bool IsPlayerPresent(string shipName, NwPlayer player)
     {

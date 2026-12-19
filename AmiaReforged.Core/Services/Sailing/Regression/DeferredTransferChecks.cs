@@ -322,6 +322,35 @@ static class DeferredTransferChecks
         check(physical.Contains("if (IsTransferPending(name)) continue;") &&
             physical.Contains("if (!player.IsValid || IsTransferPending(player.PlayerName) ||"),
             "Native cleanup and reconnect membership recovery continue to skip reserved participants.");
+
+        // Docking: stray crew members are dropped first, and the helmsman is told why docking was refused.
+        check(PhysicalShipService.DropFromDockingCrew(false, true, false, false) &&
+              !PhysicalShipService.DropFromDockingCrew(false, true, false, true) &&
+              !PhysicalShipService.DropFromDockingCrew(false, true, true, false) &&
+              !PhysicalShipService.DropFromDockingCrew(true, true, false, false) &&
+              !PhysicalShipService.DropFromDockingCrew(false, false, false, false),
+            "Docking drops a crew member who is settled off the ship, but keeps those aboard, loading or mid-transfer.");
+        check(physical.Contains("if (listed != null && DropFromDockingCrew(IsTransferPending(name)") &&
+              physical.IndexOf("DropFromDockingCrew(IsTransferPending(name)", StringComparison.Ordinal) <
+              physical.IndexOf("var participants = new List<(NwPlayer Player, NwCreature Creature, Location Previous)>();", StringComparison.Ordinal),
+            "Stray crew members are removed before the docking party is gathered.");
+        string Refusal(bool command = true, bool ready = true, bool helm = true, bool aboard = true, bool near = true,
+            bool yard = true, bool landing = true) => ShipPortService.DockRefusal(command, ready, helm, aboard, near, yard, landing, "Cordor") ?? "";
+        check(ShipPortService.DockRefusal(true, true, true, true, true, true, true, "Cordor") == null,
+            "Docking is allowed when every requirement is met.");
+        check(Refusal(ready: false).Contains("busy") && Refusal(helm: false).Contains("helmsman") &&
+              Refusal(command: false).Contains("helmsman") && Refusal(aboard: false).Contains("deck") &&
+              Refusal(near: false).Contains("too far") && Refusal(yard: false).Contains("Cordor has no shipyard") &&
+              Refusal(landing: false).Contains("tell a DM"),
+            "Each docking refusal gives the helmsman its own reason.");
+        check(Refusal(helm: false, near: false).Contains("helmsman") && Refusal(near: false, yard: false).Contains("too far"),
+            "When several things are wrong, the first one the helmsman can fix is reported.");
+        string port = File.ReadAllText(Path.Combine(root, "Boarding", "ShipPortService.cs"));
+        string helm = File.ReadAllText(Path.Combine(root, "HelmService.cs"));
+        check(port.Contains("if (refusal != null) { refused?.Invoke(refusal); return false; }") &&
+              port.Contains("if (!transferred) { refused?.Invoke(DockTransferRefusal); return false; }") &&
+              helm.Contains("player.SendServerMessage(reason ?? \"Your ship cannot dock here.\");"),
+            "Docking passes its refusal reason to the helmsman, with the old message only as a fallback.");
     }
 }
 #endif
