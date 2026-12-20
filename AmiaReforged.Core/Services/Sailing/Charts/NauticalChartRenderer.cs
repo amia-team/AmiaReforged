@@ -113,6 +113,7 @@ public sealed partial class NauticalChartRenderer
             result[$"chart_p{i}_on"] = viewport.Contains(point.X, point.Y);
         }
         if (viewport.Zoom > 1) ZoomValues(frame, viewport, result);
+        if (viewport.Zoom > 1) CoastValues(frame.ChartMode, viewport, result);
         if (frame.ChartMode == SailingChartMode.Tactical)
         {
             TacticalChartRenderer.Values(frame, size, result, tacticalMarkers);
@@ -149,6 +150,8 @@ public sealed partial class NauticalChartRenderer
         if (local) drawings.Insert(0, new NuiDrawListPolyLine(Ink, true, 0, [0, 0, size, 0, size, size, 0, size, 0, 0]));
         // Geographic artwork retains its existing sprite references and is masked by fog.
         if (local) AddZoomArtwork(frame, drawings);
+        // Tactical 4x/8x: traced coastlines over a dimmed map, added before the fog so uncharted cells stay hidden.
+        if (local && frame.ChartMode == SailingChartMode.Tactical) AddCoastlines(drawings, size);
         foreach (var feature in frame.Features.Where(f => !local && !f.Port && f.Sprite.Length > 0))
         {
             var rect = NauticalChartGeometry.Artwork(feature.X, feature.Y, feature.Width, feature.Height, size);

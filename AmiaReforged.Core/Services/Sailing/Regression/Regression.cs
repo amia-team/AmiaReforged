@@ -56,6 +56,7 @@ static class Regression
         ChartCourseChecks.Run(Check);
         await TacticalChartChecks.Run(Check);
         ChartZoomChecks.Run(Check);
+        CoastlineChecks.Run(Check);
         await OverlayChecks.Run(Check);
         ShipState large = Ship("large", hull: 140);
         Check(large.ApplyHullDamage(10) == 10 && large.Hull == 130, "Damage must not truncate a 140-hull ship.");
