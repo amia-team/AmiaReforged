@@ -143,9 +143,12 @@ static class ShipExitChecks
     static void VerifyRangeAndSelection(ShipState ship, IslandService islands, SailingAreaService areas, Action<bool, string> check)
     {
         var port = islands.GetIslands().Single(p => p.Id == "southport");
-        ship.X = 100; ship.Y = 100;
+        // Relative to Southport's own position, which moved off the traced land (was 90, 100: tested at X = 100 and 100.01).
+        // ship.X = 100; ship.Y = 100;
+        ship.X = port.OceanX + port.DockRadius; ship.Y = port.OceanY;
         check(ShipDisembarkRules.Resolve(ship, islands.GetIslands(), areas.ContainsArea)?.PortId == "southport", "Docking radius includes its exact boundary.");
-        ship.X = 100.01f;
+        // ship.X = 100.01f;
+        ship.X = port.OceanX + port.DockRadius + .01f;
         check(ShipDisembarkRules.Resolve(ship, islands.GetIslands(), areas.ContainsArea) == null, "Outside every docking radius, exit remains aboard.");
         ship.X = 90; ship.AreaResRef = "ocean_002";
         check(ShipDisembarkRules.Resolve(ship, islands.GetIslands(), areas.ContainsArea) == null, "Matching coordinates in another ocean cannot reach Southport.");

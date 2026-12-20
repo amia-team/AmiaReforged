@@ -44,8 +44,11 @@ route.Waypoints.Add(
     new ShipNavigationWaypoint
     {
         AreaResRef = "ship_ocean1",
-        X = 90f,
-        Y = 100f,
+        // Same open-water point as the Southport port (was 90, 100, now on traced land).
+        // X = 90f,
+        // Y = 100f,
+        X = 93.75f,
+        Y = 95.5f,
         Z = 0f,
         Description = "Southport",
         PortId = "southport"

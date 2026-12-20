@@ -80,7 +80,7 @@ static class SeaSpriteStorageChecks
                 check(sea.IsStored && sea.StoredPortId == "southport" && !sea.Underway && !sea.IsNavigating &&
                     sea.HelmsmanPCKey == null && sea.DestinationAreaResRef == null && fleet.Navigation.GetRoute(sea) == null,
                     "Fresh stored state has no helm, movement or autonomous route.");
-                check(sea.AreaResRef == "ship_ocean1" && sea.X == 90 && sea.Y == 100 && sea.Z == SeaSprite.Z &&
+                check(sea.AreaResRef == "ship_ocean1" && sea.X == 93.75f && sea.Y == 95.5f /* Southport moved off land; was 90, 100 */ && sea.Z == SeaSprite.Z &&
                     sea.Hull == 100 && sea.MaximumHull == 100 && sea.WeaponResRef == "ship_catapult" &&
                     sea.DeckAreaResRef == "ship_ss_d" && sea.SpritePrefix == "sloop" && sea.Heading == SeaSprite.Heading,
                     "Fresh storage uses the configured port anchor and preserves ship equipment and deck definition.");
@@ -258,7 +258,7 @@ static class SeaSpriteStorageChecks
                 bool Due(double minutes, bool occupied = false) => timer.IsDue(sea, occupied, start.AddMinutes(minutes));
                 check(!Due(0) && !Due(19.9) && Due(20), "An empty ship is due back in port after 20 minutes.");
                 check(!Due(21, occupied: true) && !Due(22) && !Due(41) && Due(42), "Anyone aboard restarts the full 20 minutes.");
-                check(fleet.Storage.ReturnToPort(sea, fleet.Islands.GetIslands()) && sea.StoredPortId == "southport" && sea.X == 90 && sea.Y == 100 &&
+                check(fleet.Storage.ReturnToPort(sea, fleet.Islands.GetIslands()) && sea.StoredPortId == "southport" && sea.X == 93.75f && sea.Y == 95.5f /* Southport moved off land; was 90, 100 */ &&
                     sea.Cargo.Single().Quantity == 3 && fleet.Storage.GetStoredShips([sea], "southport").Single() == sea && !Due(100) && !Due(200),
                     "It can be retrieved at Southport with its cargo, and a stored ship is never moved again.");
                 check(fleet.Storage.RetrieveShip(sea, "southport") && !Due(201) && !Due(220) && Due(221), "Retrieving it starts a fresh timer.");
@@ -279,7 +279,7 @@ static class SeaSpriteStorageChecks
                 check(SailingAreaService.IsRetired(saved.AreaResRef) && !SailingAreaService.IsRetired("ship_ocean1") && !SailingAreaService.IsRetired("unknown"),
                     "Only the switched-off oceans are recognised; other bad positions still fail safely.");
                 check(ShipSnapshotCodec.TryRestore(sea, saved, out _) && after.Storage.ReturnToPort(sea, after.Islands.GetIslands()) &&
-                    sea.IsStored && sea.StoredPortId == "southport" && sea.AreaResRef == "ship_ocean1" && sea.X == 90 && sea.Y == 100 &&
+                    sea.IsStored && sea.StoredPortId == "southport" && sea.AreaResRef == "ship_ocean1" && sea.X == 93.75f && sea.Y == 95.5f /* Southport moved off land; was 90, 100 */ &&
                     sea.Hull == 64 && sea.Cargo.Single().Quantity == 7, "It returns to Southport with its hull and cargo.");
                 sea.IsInitializing = false;
                 check(await after.Persistence.TrySaveState(sea) && (await after.Persistence.LoadState(sea.ShipId))!.AreaResRef == "ship_ocean1", "The corrected position is saved.");

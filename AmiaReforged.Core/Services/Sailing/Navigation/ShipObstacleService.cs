@@ -7,10 +7,22 @@ namespace AmiaReforged.Core.Services.Sailing;
 [ServiceBinding(typeof(ShipObstacleService))]
 public class ShipObstacleService
 {
+    /// <summary>Land in ship_ocean1 is the outline traced from the sailing map (Navigation/ShipLandData.cs).
+    /// Set false to go back to registered boxes only. The old hand-placed boxes below are commented out, so
+    /// switching this off means no land in ship_ocean1, as before.</summary>
+    public bool UseTracedLand { get; set; } = true;
+
+    private bool Traced(string? area) => UseTracedLand && string.Equals(area, NauticalChartGeometry.OceanArea, StringComparison.OrdinalIgnoreCase);
+
+    private static readonly SailingObstacle[] TracedObstacles = ShipLandData.Polygons.Select((p, i) => new SailingObstacle
+        { Name = $"Traced land {i + 1}", AreaResRef = NauticalChartGeometry.OceanArea, MinX = p.MinX, MaxX = p.MaxX, MinY = p.MinY, MaxY = p.MaxY }).ToArray();
+
     /// <summary>Swept segment/rectangle collision, including edges and arbitrarily thin obstacles.</summary>
     public bool IsSegmentClear(string area, float fromX, float fromY, float toX, float toY, float clearance = 0)
     {
         if (!float.IsFinite(fromX) || !float.IsFinite(fromY) || !float.IsFinite(toX) || !float.IsFinite(toY)) return false;
+        // The traced outline already sits offshore, so clearance is not added to it.
+        if (Traced(area)) return !ShipLand.SegmentHitsLand(ShipLandData.Polygons, fromX, fromY, toX, toY);
         foreach (var obstacle in GetObstacles(area))
         {
             float enter = 0, leave = 1;
@@ -50,6 +62,7 @@ public class ShipObstacleService
         float x,
         float y)
     {
+        if (Traced(areaResRef)) return !ShipLand.Contains(ShipLandData.Polygons, x, y);
         if (!_obstaclesByArea.TryGetValue(
                 areaResRef,
                 out List<SailingObstacle>? obstacles))
@@ -87,6 +100,7 @@ public class ShipObstacleService
         float x,
         float y)
     {
+        if (Traced(areaResRef)) { int land = ShipLand.IndexAt(ShipLandData.Polygons, x, y); return land < 0 ? null : TracedObstacles[land]; }
         if (!_obstaclesByArea.TryGetValue(
                 areaResRef,
                 out List<SailingObstacle>? obstacles))
@@ -113,6 +127,8 @@ public class ShipObstacleService
 public IReadOnlyCollection<SailingObstacle> GetObstacles(
     string areaResRef)
 {
+    // Traced land: each outline's bounding box, which the chart course planner uses to place its turns.
+    if (Traced(areaResRef)) return TracedObstacles;
     if (!_obstaclesByArea.TryGetValue(
             areaResRef,
             out List<SailingObstacle>? obstacles))

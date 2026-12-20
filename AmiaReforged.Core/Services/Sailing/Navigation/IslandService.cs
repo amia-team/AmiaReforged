@@ -44,8 +44,11 @@ public sealed class IslandService
             
             OceanArea = "ship_ocean1",
 
-            OceanX = 90f,
-            OceanY = 100f,
+            // Moved off the traced land into open water (at least 3 units clear all round). Was 90, 100.
+            // OceanX = 90f,
+            // OceanY = 100f,
+            OceanX = 93.75f,
+            OceanY = 95.5f,
 
             DockRadius = 10f,
 

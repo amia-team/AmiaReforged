@@ -85,23 +85,30 @@ public static class TacticalChartProjection
     {
         var viewport = frame.Viewport ?? ChartViewport.Create(size);
         var placed = new List<TacticalMarker>();
+        var onScreen = new List<TacticalMarker>();
         // Reserve own ship, then selection. Identity order makes ties independent of enumeration order.
-        foreach (var marker in frame.Markers.Where(m => viewport.Contains(m.X, m.Y)).OrderBy(m => m.Kind == ChartContactKind.OwnShip ? 0 : m.Selected ? 1 : 2)
+        // Ships outside the view stay in the list at their true (off-screen) position, where the clipped chart hides
+        // them. Dropping them made the marker list change whenever the zoomed view scrolled past a ship, which rebuilt
+        // the whole chart and made the other ships skip and snap back for a moment.
+        // foreach (var marker in frame.Markers.Where(m => viewport.Contains(m.X, m.Y)).OrderBy(m => m.Kind == ChartContactKind.OwnShip ? 0 : m.Selected ? 1 : 2)
+        foreach (var marker in frame.Markers.OrderBy(m => m.Kind == ChartContactKind.OwnShip ? 0 : m.Selected ? 1 : 2)
                      .ThenBy(m => m.Id, StringComparer.Ordinal))
         {
             ChartPoint anchor = viewport.Project(marker.X, marker.Y);
+            if (!viewport.Contains(marker.X, marker.Y)) { placed.Add(new(marker, anchor, anchor, false)); continue; }
             ChartPoint center = anchor;
             float best = float.NegativeInfinity;
             if (marker.Kind != ChartContactKind.OwnShip)
             {
                 foreach (var candidate in Candidates(anchor, size))
                 {
-                    float clearance = placed.Count == 0 ? float.PositiveInfinity : placed.Min(p => DistanceSquared(candidate, p.Center));
+                    float clearance = onScreen.Count == 0 ? float.PositiveInfinity : onScreen.Min(p => DistanceSquared(candidate, p.Center));
                     if (clearance > best) { best = clearance; center = candidate; }
                     if (clearance >= Separation * Separation) break;
                 }
             }
-            placed.Add(new(marker, anchor, center, marker.Kind != ChartContactKind.OwnShip && best < Separation * Separation));
+            var placedMarker = new TacticalMarker(marker, anchor, center, marker.Kind != ChartContactKind.OwnShip && best < Separation * Separation);
+            placed.Add(placedMarker); onScreen.Add(placedMarker);
         }
         // Selected contact above other contacts; own ship above everything.
         return placed.OrderBy(p => p.Ship.Kind == ChartContactKind.OwnShip ? 2 : p.Ship.Selected ? 1 : 0)

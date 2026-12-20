@@ -189,7 +189,7 @@ static class CompletionChecks
             OceanContactService.ShouldRestore(new ShipState { ShipId = "m", ShipName = "m", DeckAreaResRef = "deck", AreaResRef = "ship_ocean1", ShipType = ShipType.Merchant }),
             "The pirate switch also governs saved pirates, and never blocks merchants.");
         check(new IslandService().GetIslands().All(i => MathF.Abs(i.OceanX - pirateContact.X) > 150 && MathF.Abs(i.OceanY - pirateContact.Y) > 150) &&
-            new ShipObstacleService().CanMoveTo("ship_ocean1", pirateContact.X, pirateContact.Y), "Black Fang waits in open water, far from every port.");
+            new ShipObstacleService { UseTracedLand = false } /* box-based fixtures */.CanMoveTo("ship_ocean1", pirateContact.X, pirateContact.Y), "Black Fang waits in open water, far from every port.");
         check(!OceanContactService.ShouldRestore(new ShipState { ShipId = "m", ShipName = "m", DeckAreaResRef = "deck", AreaResRef = "ocean_002", ShipType = ShipType.Merchant }),
             "An NPC ship saved in an unused ocean is not restored.");
         contacts.ReconcileRestoredShips([configuredPirate]);
@@ -604,7 +604,7 @@ static class HostileBoardingChecks
             f = New(); check((await f.Engine.BoardAsync("captain", f.Source, f.Target)).Allowed && f.Source.HelmsmanPCKey == null,
                 "A captain who explicitly boards releases only their own helm through normal membership cleanup.");
             f = New();
-            var chartAreas = new SailingAreaService(); var chartObstacles = new ShipObstacleService();
+            var chartAreas = new SailingAreaService(); var chartObstacles = new ShipObstacleService { UseTracedLand = false } /* box-based fixtures */;
             var chartNavigation = new ShipNavigationService(chartObstacles, chartAreas);
             var chartCourse = new ChartCourseSession("captain", f.Source, new ShipRoutePlannerService(chartAreas), chartNavigation, chartObstacles);
             var chartPoint = NauticalChartGeometry.Project(60, 20, 640);
@@ -626,7 +626,7 @@ static class HostileBoardingChecks
                 "Hostile transfer of a crew member preserves the captain's confirmed chart course, propulsion and cargo.");
 
             f = New();
-            ShipNavigationService sourceNavigation = new(new ShipObstacleService(), new SailingAreaService());
+            ShipNavigationService sourceNavigation = new(new ShipObstacleService { UseTracedLand = false } /* box-based fixtures */, new SailingAreaService());
             ShipNavigationRoute sourceRoute = new() { ShipName = f.Source.ShipName, Waypoints = [new() { AreaResRef = "ship_ocean1", X = 60, Y = 20 }] };
             sourceNavigation.SetRoute(f.Source, sourceRoute); f.Options.MaximumMovementPerTick = 1;
             check((await f.Engine.BoardAsync("solo", f.Source, f.Target)).Allowed && f.Source.IsNavigating && f.Source.Underway &&

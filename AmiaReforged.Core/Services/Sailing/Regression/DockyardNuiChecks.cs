@@ -678,7 +678,8 @@ static class PartyAndTradeChecks
             "Both eligible consenting arrivals commit together and preserve existing occupants.");
         var landfall = ShipDisembarkRules.Resolve(source, new IslandService().GetIslands(), new SailingAreaService().ContainsArea)!;
         check(landfall is { AreaResRef: "cordor_west", X: 75, Y: 45, Z: 0 } && new IslandService().GetIslands().Single(p => p.Id == "southport") is
-            { OceanArea: "ship_ocean1", OceanX: 90, OceanY: 100, DockRadius: 10 }, "Party exit captures the verified Southport landfall rather than ocean coordinates.");
+            // Southport's sea position moved off the traced land (was OceanX: 90, OceanY: 100).
+            { OceanArea: "ship_ocean1", OceanX: 93.75f, OceanY: 95.5f, DockRadius: 10 }, "Party exit captures the verified Southport landfall rather than ocean coordinates.");
         var captain = new Engine("deck"); var guest = new Engine("cabin");
         void PortValid() { if (!ShipDisembarkRules.StillEligible(source, landfall, new IslandService().GetIslands(), new SailingAreaService().ContainsArea)) throw new InvalidOperationException("Port lost."); }
         var exit = ShipTransferTransaction.ExecuteAsync([
@@ -688,7 +689,8 @@ static class PartyAndTradeChecks
         captain.Advance(); check(source.HelmsmanPCKey == "captain", "Captain helm remains owned until the entire exit confirms.");
         guest.Advance(); check(await exit && source.HelmsmanPCKey == null && aboard["Source"].SetEquals(["unrelated"]) && source.Underway && source.IsNavigating,
             "Party exit releases the departing captain's helm and preserves unrelated crew and navigation.");
-        source.X = 101;
+        // source.X = 101; (just outside the old 90, 100 centre; the new centre is 93.75, 95.5)
+        source.X = 104;
         check(ShipDisembarkRules.Resolve(source, new IslandService().GetIslands(), new SailingAreaService().ContainsArea) == null,
             "Party exit outside Southport's docking radius is rejected."); source.X = 90;
         var book = new BoardingRequestBook(); DateTime now = DateTime.UtcNow;
@@ -825,7 +827,7 @@ static class NauticalChartRecoveryChecks
     static T Value<T>(NuiProperty<T> property) => ((NuiValue<T>)property).Value!;
     static ShipState Ship(string id, float x = 90, float y = 100) => new()
     { ShipId = id, ShipName = id, DeckAreaResRef = "deck", AreaResRef = "ship_ocean1", X = x, Y = y, SpritePrefix = "sloop" };
-    static ShipNavigationService Navigation() => new(new ShipObstacleService(), new SailingAreaService());
+    static ShipNavigationService Navigation() => new(new ShipObstacleService { UseTracedLand = false } /* box-based fixtures */, new SailingAreaService());
     static NauticalChartFrame Frame(ShipState ship, ShipNavigationService navigation, string? cells = null,
         ShipState[]? fleet = null, string? selected = null) => NauticalChartProjection.Capture(ship, navigation,
         new ShipVisibilityService().GetVisibleShips(ship, fleet ?? [ship]), [], [], [], new IslandService().GetIslands(),
@@ -1005,7 +1007,7 @@ static class NauticalChartChecks
     static ShipState Ship(string id, float x = 320, float y = 320, ShipType type = ShipType.Player) => new()
     { ShipId = id, ShipName = id, DeckAreaResRef = "deck", AreaResRef = "ship_ocean1", X = x, Y = y,
         ShipType = type, SpritePrefix = type == ShipType.Merchant ? "cog" : type == ShipType.Pirate ? "brig" : "sloop" };
-    static ShipNavigationService Navigation() => new(new ShipObstacleService(), new SailingAreaService());
+    static ShipNavigationService Navigation() => new(new ShipObstacleService { UseTracedLand = false } /* box-based fixtures */, new SailingAreaService());
     static NauticalChartFrame Frame(ShipState ship, ShipNavigationService nav, ChartDiscoveryService? discovery = null,
         string account = "a", ShipState[]? fleet = null, OceanContactService? ocean = null,
         ChartLandmark[]? landmarks = null, ChartMarker[]? markers = null, string? selected = null)

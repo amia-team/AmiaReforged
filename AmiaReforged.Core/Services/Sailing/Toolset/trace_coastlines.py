@@ -2,7 +2,7 @@
 
 Usage (Python 3 with numpy and Pillow):
     python3 trace_coastlines.py path/to/sailing_map.dds coast.json 36
-    python3 emit_coastlines.py coast.json ../Charts/ChartCoastlineData.cs
+    python3 emit_coastlines.py coast.json ../Charts/ChartCoastlineData.cs ../Navigation/ShipLandData.cs
 The last argument of the first command is the frame width in pixels to ignore.
 
 The DDS is stored upside down; NWN flips it on load. We trace the in-game (flipped) view.
@@ -73,6 +73,7 @@ clean = base.astype(np.uint8) * 255
 def march(field, level):
     """Marching squares on pixel centres; returns chains of (x, y) in pixel-centre units."""
     f = field
+    H, W = f.shape
     segs = []
     def interp(p, q, vp, vq):
         t = (level - vp) / (vq - vp) if vq != vp else .5
@@ -172,7 +173,22 @@ for kind, field, level, tol, minimum in layers:
         xs = [p[0] for p in w]; ys = [p[1] for p in w]
         lines.append({"kind": kind, "closed": closed, "bounds": [min(xs), min(ys), max(xs), max(ys)],
                       "points": [c for p in w for c in p]})
+# Collision outline (kind 3): land grown ~2 px (1.6 world units) so hulls stop just offshore. Closed polygons:
+# the field is padded with water, so land touching the map edge closes along the edge. Never clipped.
+grown = np.asarray(Image.fromarray(clean).filter(ImageFilter.MaxFilter(5)))
+field = np.pad(blur(grown, 1.0), 2, constant_values=0)
+for chain in march(field, .5):
+    chain = [(x - 2, y - 2) for x, y in chain]
+    if len(chain) < 4 or chain[0] != chain[-1]: continue
+    pts = rdp(chain, .5)
+    w = [(min(max(x, 0), 640), min(max(y, 0), 640)) for x, y in (world(p) for p in pts)]
+    if len(w) < 4: continue
+    xs = [p[0] for p in w]; ys = [p[1] for p in w]
+    # Thin slivers reaching the map edge are frame noise stretched outward, not land.
+    if (max(xs) - min(xs) < 5 or max(ys) - min(ys) < 5) and (min(xs) <= 1 or min(ys) <= 1 or max(xs) >= 639 or max(ys) >= 639): continue
+    lines.append({"kind": 3, "closed": True, "bounds": [min(xs), min(ys), max(xs), max(ys)],
+                  "points": [c for p in w for c in p]})
 json.dump(lines, open(OUT, 'w'))
-counts = {k: sum(1 for l in lines if l['kind'] == k) for k in (0, 1, 2)}
+counts = {k: sum(1 for l in lines if l['kind'] == k) for k in (0, 1, 2, 3)}
 print("lines", counts, "points", sum(len(l['points']) // 2 for l in lines))
 Image.fromarray(clean).save(OUT + '.mask.png')

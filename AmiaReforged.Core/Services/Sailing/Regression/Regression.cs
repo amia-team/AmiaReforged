@@ -57,6 +57,9 @@ static class Regression
         await TacticalChartChecks.Run(Check);
         ChartZoomChecks.Run(Check);
         CoastlineChecks.Run(Check);
+        TracedLandChecks.Run(Check);
+        ChartPlannerChecks.Run(Check);
+        ChartScrollChecks.Run(Check);
         await OverlayChecks.Run(Check);
         ShipState large = Ship("large", hull: 140);
         Check(large.ApplyHullDamage(10) == 10 && large.Hull == 130, "Damage must not truncate a 140-hull ship.");
@@ -181,7 +184,7 @@ static class Regression
         book.Add(request, now); book.Cleanup(now, _ => false);
         Check(book.Requests.Count == 0, "Invalid boarding membership cancels stale consent.");
 
-        SailingAreaService areas = new(); ShipObstacleService obstacles = new();
+        SailingAreaService areas = new(); ShipObstacleService obstacles = new() { UseTracedLand = false }; // box-based fixtures
         ShipNavigationService navigation = new(obstacles, areas);
         ShipMovementService movement = new(areas, obstacles);
         ShipState routeShip = Ship("route", 20, 20);
@@ -588,7 +591,7 @@ static class ChartCourseChecks
             Anvil.API.JsonUtility.FromJson<ChartMousePayload>("{}") is { Button: null, Position: null },
             "Installed Anvil deserializer reads exact mouse coordinates and does not invent missing coordinates/buttons.");
 
-        var areas = new SailingAreaService(); var obstacles = new ShipObstacleService();
+        var areas = new SailingAreaService(); var obstacles = new ShipObstacleService { UseTracedLand = false } /* box-based fixtures */;
         var planner = new ShipRoutePlannerService(areas); var nav = new ShipNavigationService(obstacles, areas);
         var ship = Ship("captain"); var session = new ChartCourseSession("captain", ship, planner, nav, obstacles);
         bool Select(ChartCourseSession s, ShipState vessel, float x, float y, bool present = true)
@@ -669,7 +672,7 @@ static class ChartCourseChecks
         Select(reopened, ship, 250, 100);
         obstacles.RegisterObstacle(new() { Name = "changed destination", AreaResRef = "ship_ocean1", MinX = 249, MaxX = 251, MinY = 99, MaxY = 101 });
         check(!reopened.Confirm(ship, true, out _) && nav.GetRoute(ship) == null && !ship.Underway, "New destination obstacles are revalidated on confirm.");
-        var blockedObstacles = new ShipObstacleService();
+        var blockedObstacles = new ShipObstacleService { UseTracedLand = false } /* box-based fixtures */;
         blockedObstacles.RegisterObstacle(new() { Name = "barrier", AreaResRef = "ship_ocean1", MinX = 200, MaxX = 210, MinY = 0, MaxY = 640 });
         check(planner.BuildChartRoute(ship, new(250, 100), blockedObstacles) == null, "A full-height configured land barrier rejects unreachable destinations without retry loops.");
         check(!blockedObstacles.IsSegmentClear("ship_ocean1", 190, 100, 220, 100) &&
@@ -690,6 +693,7 @@ static class ChartCourseChecks
         var helm = (HelmService)resolve(typeof(HelmService)); var nav = (ShipNavigationService)resolve(typeof(ShipNavigationService));
         var registry = (ShipRegistryService)resolve(typeof(ShipRegistryService)); var planner = (ShipRoutePlannerService)resolve(typeof(ShipRoutePlannerService));
         var obstacles = (ShipObstacleService)resolve(typeof(ShipObstacleService));
+        obstacles.UseTracedLand = false; // This fixture sails around the old box land.
         const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
         var tick = typeof(HelmService).GetMethod("AdvanceShipMovement", flags)!;
         var command = typeof(HelmService).GetMethod("HandleNavigationCommand", flags)!;
@@ -900,7 +904,7 @@ static class TacticalChartChecks
 
     public static async Task Run(Action<bool, string> check)
     {
-        var areas = new SailingAreaService(); var obstacles = new ShipObstacleService();
+        var areas = new SailingAreaService(); var obstacles = new ShipObstacleService { UseTracedLand = false } /* box-based fixtures */;
         var navigation = new ShipNavigationService(obstacles, areas);
         var registry = new ShipRegistryService(); var encounters = new ShipEncounterService();
         using var persistence = new ShipStatePersistenceService(null!);
@@ -1223,7 +1227,7 @@ static class ChartZoomChecks
 
     public static void Run(Action<bool, string> check)
     {
-        var areas = new SailingAreaService(); var obstacles = new ShipObstacleService();
+        var areas = new SailingAreaService(); var obstacles = new ShipObstacleService { UseTracedLand = false } /* box-based fixtures */;
         var navigation = new ShipNavigationService(obstacles, areas); var planner = new ShipRoutePlannerService(areas);
         var own = Ship("own"); var target = Ship("target", 320, 325); target.ShipType = ShipType.Pirate;
         var merchant = Ship("merchant", 320.5f, 320.5f); merchant.ShipType = ShipType.Merchant;
@@ -1394,7 +1398,7 @@ static class ChartZoomChecks
                 Near(new ChartPoint(route.Waypoints[^1].X, route.Waypoints[^1].Y), destination), "Confirm uses actual world destination and existing autopilot route planning at every zoom.");
             navigation.CancelNavigation(own);
 
-            var blocked = new ShipObstacleService(); blocked.RegisterObstacle(new() { Name = "test island", AreaResRef = "ship_ocean1", MinX = 334, MaxX = 336, MinY = 324, MaxY = 326 });
+            var blocked = new ShipObstacleService { UseTracedLand = false } /* box-based fixtures */; blocked.RegisterObstacle(new() { Name = "test island", AreaResRef = "ship_ocean1", MinX = 334, MaxX = 336, MinY = 324, MaxY = 326 });
             var blockedSession = new ChartCourseSession("captain", own, planner, new ShipNavigationService(blocked, areas), blocked);
             check(!blockedSession.Select(own, true, click.X, click.Y, viewport, out _) && blockedSession.Preview == null,
                 "Zoomed click navigation preserves blocked-terrain rejection.");
@@ -1425,8 +1429,10 @@ static class ChartZoomChecks
             "Close/reopen resets only that viewer's camera and leaves other windows intact.");
         var outsideFrame = Frame() with { Viewport = ChartViewport.Create(640, 8), Markers =
             [new("offscreen", "Offscreen", 370, 320, Heading.West, "sloop_w", ChartContactKind.Player), Frame().Markers[^1]] };
-        check(TacticalChartProjection.PlaceMarkers(outsideFrame, 640).All(m => m.Ship.Id != "offscreen"),
-            "An offscreen contact is clipped, never displaced onto a false viewport-edge position.");
+        // check(TacticalChartProjection.PlaceMarkers(outsideFrame, 640).All(m => m.Ship.Id != "offscreen"),
+        var offscreen = TacticalChartProjection.PlaceMarkers(outsideFrame, 640).Single(m => m.Ship.Id == "offscreen");
+        check(offscreen.Center == offscreen.Anchor && !offscreen.Crowded && (offscreen.Anchor.X > 640 || offscreen.Anchor.X < 0),
+            "An offscreen contact keeps its true off-screen position, where the clipped chart hides it; never displaced onto a false viewport-edge position.");
         check(originalState == System.Text.Json.JsonSerializer.Serialize(new[] { own, target, merchant }.Select(s => ShipSnapshotCodec.Capture(s))),
             "Zoom and rendering leave ship, combat and navigation state unchanged after normal course cancellation.");
         var activeRoute = new ShipNavigationRoute { ShipName = own.ShipName, IsChartCourse = true,
@@ -1532,7 +1538,7 @@ static class OverlayChecks
 
     public static async Task Run(Action<bool, string> check)
     {
-        var areas = new SailingAreaService(); var obstacles = new ShipObstacleService();
+        var areas = new SailingAreaService(); var obstacles = new ShipObstacleService { UseTracedLand = false } /* box-based fixtures */;
         var navigation = new ShipNavigationService(obstacles, areas); var registry = new ShipRegistryService();
         var encounters = new ShipEncounterService(); using var persistence = new ShipStatePersistenceService(null!);
         var combat = new ShipCombatService(registry, encounters, persistence, null!);

@@ -35,6 +35,10 @@ public sealed class ShipMovementService(SailingAreaService areas, ShipObstacleSe
         return neighbour == null;
     }
 
+    /// <summary>Ships may not sail onto land, but a ship already on land (for example restored there after
+    /// the land changed) may always move, so it can sail back to open water.</summary>
+    public static bool CanEnter(bool destinationIsWater, bool startsOnLand) => destinationIsWater || startsOnLand;
+
     public bool TryMove(ShipState ship, float distance)
     {
         if (!ship.IsActiveWorld || ship.IsDisabled || !float.IsFinite(distance) ||
@@ -62,7 +66,9 @@ public sealed class ShipMovementService(SailingAreaService areas, ShipObstacleSe
             if (x < target.MinX || x > target.MaxX || y < target.MinY || y > target.MaxY) return false;
             nextArea = destination;
         }
-        if (!float.IsFinite(x) || !float.IsFinite(y) || !float.IsFinite(z) || !obstacles.CanMoveTo(nextArea, x, y)) return false;
+        // if (!float.IsFinite(x) || !float.IsFinite(y) || !float.IsFinite(z) || !obstacles.CanMoveTo(nextArea, x, y)) return false;
+        if (!float.IsFinite(x) || !float.IsFinite(y) || !float.IsFinite(z) ||
+            !CanEnter(obstacles.CanMoveTo(nextArea, x, y), nextArea == ship.AreaResRef && !obstacles.CanMoveTo(ship.AreaResRef, ship.X, ship.Y))) return false;
         ship.AreaResRef = nextArea;
         ship.X = x;
         ship.Y = y;
