@@ -69,7 +69,9 @@ public sealed partial class NauticalChartRenderer
         CourseValues(values);
         var changes = new List<ChartBindChange>();
         foreach (var pair in values)
-            if (!_values.TryGetValue(pair.Key, out var old) || !(old is List<float> left && pair.Value is List<float> right ? left.SequenceEqual(right) : Equals(old, pair.Value)))
+            // Same list object (cached coastline points): unchanged, without comparing every point.
+            if (!_values.TryGetValue(pair.Key, out var old) || !(ReferenceEquals(old, pair.Value) ||
+                (old is List<float> left && pair.Value is List<float> right ? left.SequenceEqual(right) : Equals(old, pair.Value))))
             { changes.Add(new(pair.Key, pair.Value)); _values[pair.Key] = pair.Value; }
         BindWrites += changes.Count;
         _frame = frame; _size = size; _topology = topology;
@@ -113,7 +115,8 @@ public sealed partial class NauticalChartRenderer
             result[$"chart_p{i}_on"] = viewport.Contains(point.X, point.Y);
         }
         if (viewport.Zoom > 1) ZoomValues(frame, viewport, result);
-        if (viewport.Zoom > 1) CoastValues(frame.ChartMode, viewport, result);
+        // if (viewport.Zoom > 1) CoastValues(frame.ChartMode, viewport, result);
+        CoastValues(frame.ChartMode, viewport, result);
         if (frame.ChartMode == SailingChartMode.Tactical)
         {
             TacticalChartRenderer.Values(frame, size, result, tacticalMarkers);
@@ -151,13 +154,17 @@ public sealed partial class NauticalChartRenderer
         // Geographic artwork retains its existing sprite references and is masked by fog.
         if (local) AddZoomArtwork(frame, drawings);
         // Tactical 4x/8x: traced coastlines over a dimmed map, added before the fog so uncharted cells stay hidden.
-        if (local && frame.ChartMode == SailingChartMode.Tactical) AddCoastlines(drawings, size);
+        // if (local && frame.ChartMode == SailingChartMode.Tactical) AddCoastlines(drawings, size);
         foreach (var feature in frame.Features.Where(f => !local && !f.Port && f.Sprite.Length > 0))
         {
             var rect = NauticalChartGeometry.Artwork(feature.X, feature.Y, feature.Width, feature.Height, size);
             drawings.Add(new NuiDrawListImage(feature.Sprite, Rect(rect))
                 { Aspect = NuiAspect.Fit, HorizontalAlign = NuiHAlign.Center, VerticalAlign = NuiVAlign.Middle });
         }
+        // Tactical, every zoom: traced coastlines over a dimmed map, after the 1x island artwork (so it is dimmed too)
+        // and before the fog, so uncharted cells stay hidden.
+        // if (frame.ChartMode == SailingChartMode.Tactical) AddCoastlines(drawings, size);
+        if (frame.ChartMode == SailingChartMode.Tactical && NauticalChartRenderer.CoastlinesShown(frame.ChartMode, Zoom)) AddCoastlines(drawings, size);
         var courseDrawings = new List<NuiDrawListItem>();
         // Existing non-chart routes retain their fog masking. The helmsman's own chart
         // annotations can stay visible over unknown water without revealing geography.

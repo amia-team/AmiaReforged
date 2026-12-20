@@ -1817,6 +1817,8 @@ public class HelmService : IDisposable
         return true;
     }
 */
+    private readonly ShipWakeService _wake = new();
+
     public async Task NavigateAllShips()
     {
         _physicalShipService.CleanupPlayers();
@@ -1853,6 +1855,7 @@ public class HelmService : IDisposable
         _shipEncounterService.CheckEncounters(fleet); // Exactly one fleet reconciliation per tick.
         if (_hostileBoarding != null) await _hostileBoarding.TickAsync();
         await NwTask.SwitchToMainThread();
+        try { _wake.Update(fleet); } catch (Exception ex) { Log.Error(ex, "Deck wake update failed."); }
         _shipBoardingService.Cleanup();
         ReturnEmptyShips(fleet);
         Dictionary<string, NwPlayer> players = NwModule.Instance.Players.ToDictionary(p => p.PlayerName, StringComparer.Ordinal);

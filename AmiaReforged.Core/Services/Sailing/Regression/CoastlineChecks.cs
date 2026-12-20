@@ -43,19 +43,23 @@ static class CoastlineChecks
             "The coastlines are not upside down: the islands' mirrored positions are open water.");
 
         var values = new Dictionary<string, object>();
-        NauticalChartRenderer.CoastValues(SailingChartMode.Tactical, ChartViewport.Create(640, 2, 336, 263), values);
-        check(values["chart_coast_on"] is false && !values.Any(v => v.Key.StartsWith("chart_c") && v.Key.EndsWith("_on") && v.Value is true),
-            "Coastlines stay off below 4x.");
-        values.Clear();
+        // Coastlines were off below 4x; they now show at every tactical zoom (checked in the loop below).
+        // NauticalChartRenderer.CoastValues(SailingChartMode.Tactical, ChartViewport.Create(640, 2, 336, 263), values);
+        // check(values["chart_coast_on"] is false && ..., "Coastlines stay off below 4x.");
         NauticalChartRenderer.CoastValues(SailingChartMode.Exploration, ChartViewport.Create(640, 8, 336, 263), values);
         check(values["chart_coast_on"] is false, "Exploration mode never shows the traced coastlines.");
-        foreach (int zoom in new[] { 4, 8 })
+        // foreach (int zoom in new[] { 4, 8 })
+        // foreach (int zoom in new[] { 1, 2, 4, 8 })
+        NauticalChartRenderer.CoastValues(SailingChartMode.Tactical, ChartViewport.Create(640, 1, 336, 263), values);
+        check(values["chart_coast_on"] is false && !values.Any(v => v.Key.StartsWith("chart_c") && v.Key.EndsWith("_on") && v.Value is true),
+            "Tactical 1x shows the plain map, with no drawn coastlines.");
+        foreach (int zoom in new[] { 2, 4, 8 })
         {
             values.Clear();
             var viewport = ChartViewport.Create(640, zoom, 336, 263);
             NauticalChartRenderer.CoastValues(SailingChartMode.Tactical, viewport, values);
             int shown = values.Count(v => v.Key.StartsWith("chart_c") && v.Key.EndsWith("_on") && v.Key != "chart_coast_on" && v.Value is true);
-            check(values["chart_coast_on"] is true && shown > 0 && shown < lines.Length,
+            check(values["chart_coast_on"] is true && shown > 0 && (zoom == 1 ? shown == lines.Length : shown < lines.Length),
                 $"Tactical {zoom}x shows the coastlines in view and skips the rest.");
             check(values.Where(v => v.Key.EndsWith("_points")).All(v => v.Value is List<float> { Count: >= 4 } list && list.All(float.IsFinite)),
                 $"Tactical {zoom}x sends projected screen points for every visible coastline.");
@@ -85,6 +89,25 @@ static class CoastlineChecks
               drawings.Count(d => d is ChartBoundPolyLine b && b.Points.Key.StartsWith("chart_c")) == lines.Length,
             "Tactical 4x draws the veil, then every coastline, all under the fog.");
         check(update.Changes.Any(c => c.Key == "chart_coast_on" && c.Value is true), "Tactical 4x switches the coastlines on.");
+        foreach (int low in new[] { 2, 1 })
+        {
+            renderer.HandleZoomControl(low == 2 ? "chart_zoom_out" : "chart_zoom_reset");
+            var lowUpdate = renderer.Prepare(Frame(), 640);
+            drawings = lowUpdate.Layout?.DrawList ?? drawings; var lowDrawings = drawings; // 4x to 2x keeps the same layout.
+            int lowVeil = lowDrawings.FindIndex(d => d.Enabled is NuiBind<bool> { Key: "chart_coast_on" });
+            int lowCoast = lowDrawings.FindIndex(d => d is ChartBoundPolyLine b && b.Points.Key.StartsWith("chart_c"));
+            int lowFog = lowDrawings.FindIndex(d => d.Enabled is NuiBind<bool> { Key: "chart_f0_0" });
+            int lastArt = lowDrawings.FindLastIndex(d => d is NuiDrawListImage);
+            if (low == 1)
+            {
+                check(renderer.Zoom == 1 && lowVeil < 0 && lowCoast < 0, "Tactical 1x layouts contain no coastline drawings.");
+                continue;
+            }
+            check(renderer.Zoom == low && lowVeil > lastArt && lowCoast > lowVeil && lowFog > lowCoast &&
+                  (lowUpdate.Changes.Any(c => c.Key == "chart_coast_on" && c.Value is true) ||
+                   lowUpdate.Layout == null && !lowUpdate.Changes.Any(c => c.Key == "chart_coast_on")), // still on from 4x
+                $"Tactical {low}x draws the veil over the map art, then the coastlines, all under the fog.");
+        }
         renderer.ToggleMode();
         var exploration = renderer.Prepare(Frame(), 640);
         check(!exploration.Layout!.DrawList!.Any(d => d is ChartBoundPolyLine b && b.Points.Key.StartsWith("chart_c")),
@@ -279,5 +302,27 @@ static class ChartScrollChecks
         check(startedOutside && endedInside, "The test scrolls the zoomed view until another ship crosses into it.");
         check(renderer.LayoutBuilds == builds, "Scrolling past another ship updates positions only; the chart is not rebuilt.");
         check(hiddenWhileOutside, "A ship outside the zoomed view keeps its true off-screen position, hidden by the clipped chart.");
+    }
+}
+
+/// <summary>Deck wake: shown while the ship moves, hidden when it stops, touched only when that flips.</summary>
+static class ShipWakeChecks
+{
+    public static void Run(Action<bool, string> check)
+    {
+        var calls = new List<(string Ship, bool On)>();
+        var wake = new ShipWakeService((ship, on) => calls.Add((ship.ShipId, on)));
+        var ship = new ShipState { ShipId = "wake", ShipName = "wake", DeckAreaResRef = "deck", AreaResRef = "ship_ocean1", X = 200, Y = 330 };
+        var noDeck = new ShipState { ShipId = "nodeck", ShipName = "nodeck", DeckAreaResRef = "", AreaResRef = "ship_ocean1", X = 10, Y = 10 };
+        wake.Update([ship, noDeck]);
+        check(calls.SequenceEqual([("wake", false)]), "The wake starts hidden; a ship with no deck is skipped.");
+        ship.X += 1; wake.Update([ship]);
+        check(calls.Count == 2 && calls[^1] == ("wake", true), "The wake shows once the ship moves.");
+        ship.X += 1; wake.Update([ship]); ship.Y += 1; wake.Update([ship]);
+        check(calls.Count == 2, "Nothing is re-sent while the ship keeps sailing.");
+        wake.Update([ship]);
+        check(calls.Count == 3 && calls[^1] == ("wake", false), "The wake hides when the ship stops.");
+        wake.Update([ship]);
+        check(calls.Count == 3, "Nothing is re-sent while the ship stays stopped.");
     }
 }
