@@ -350,19 +350,22 @@ public partial class SailingNuiService : IDisposable
         foreach (var legend in left.Children.OfType<NuiLabel>())
         { legend.Width = size; legend.Tooltip = new NuiBind<string>("chart_legend_help"); }
 
+        // Helm sidebar, top to bottom: chart mode, ship name, heading/movement, helm buttons, sailing target with
+        // HAIL CONTACT, then (scrolling) course, trade, boarding and LEAVE HELM. Weapons live in the combat window.
+        // The previous layout is kept below as comments.
         var panel = new NuiColumn { Width = NauticalChartGeometry.SidebarWidth, Height = panelHeight, Margin = 0, Padding = 0 };
-        panel.Children.Add(InfoLabel(ship.ShipName));
+        panel.Children.Add(new NuiButton(new NuiBind<string>("chart_toggle")) { Id = "sailing_chart_toggle",
+            Width = NauticalChartGeometry.SidebarContentWidth, Height = 32, Margin = 0, Padding = 2,
+            Tooltip = "Switch chart presentation. Tactical: heading arrows, true-position dots, weapon sectors and Sailing target instruments." });
+        var shipName = InfoLabel(ship.ShipName); shipName.HorizontalAlign = NuiHAlign.Center;
+        panel.Children.Add(shipName);
         panel.Children.Add(Readouts(_headingBind, 120, _motionBind, 180));
-        panel.Children.Add(Readouts(_modeBind, 170, _areaBind, 130));
         panel.Children.Add(Controls(("LEFT", "left_button"), ("AHEAD", "ahead_button"), ("RIGHT", "right_button")));
         var second = Controls(("ASTERN", "astern_button"), ("STOP", "stop_button"), ("DOCK", "dock_button"));
         second.Children.OfType<NuiButton>().Single(b => b.Id == "dock_button").Enabled = _dockEnabledBind;
         panel.Children.Add(second);
-        var next = InfoLabel(_nextBind); next.Tooltip = _destinationBind;
-        var final = InfoLabel(_finalBind); final.Tooltip = _destinationBind;
-        panel.Children.Add(next); panel.Children.Add(final);
         var targetHeading = SectionHeader("SAILING TARGET"); targetHeading.Width = NauticalChartGeometry.SidebarContentWidth;
-        targetHeading.Margin = 0; targetHeading.Padding = 2;
+        targetHeading.Margin = 0; targetHeading.Padding = 2; targetHeading.Tooltip = _targetSummaryBind;
         panel.Children.Add(targetHeading);
         var targetName = InfoLabel(_targetNames, 44); targetName.Width = 208;
         panel.Children.Add(new NuiList([
@@ -371,45 +374,89 @@ public partial class SailingNuiService : IDisposable
                 Width = 74, Height = 36, Margin = 0, Padding = 2 }, 74)
         ], _targetCount) { Id = "sailing_target_list", Width = NauticalChartGeometry.SidebarContentWidth, Height = 96,
             RowHeight = 44, Border = false, Margin = 0, Padding = 0, Scrollbars = NuiScrollbars.Y });
-        panel.Children.Add(InfoLabel(_targetSummaryBind));
+        // panel.Children.Add(Controls(("HAIL CONTACT", "hail_contact_button")));
+        var hail = Controls(("HAIL", "hail_contact_button"));
+        foreach (var button in hail.Children.OfType<NuiButton>()) button.Tooltip = "Hail your selected target, or the nearest ship on the horizon if none is selected.";
+        panel.Children.Add(hail);
 
         float essentialHeight = panel.Children.Sum(c => c.Height ?? 0);
         var details = new NuiColumn { Width = NauticalChartGeometry.SidebarContentWidth, Margin = 0, Padding = 0 };
-        details.Children.Add(InfoLabel(_coursePreviewBind));
+        // The course preview text is now the tooltip of the course buttons.
         var courseControls = Controls(("CONFIRM COURSE", "chart_confirm"), ("CANCEL PREVIEW", "chart_cancel"));
-        foreach (var button in courseControls.Children.OfType<NuiButton>()) button.Enabled = _coursePreviewEnabled;
+        foreach (var button in courseControls.Children.OfType<NuiButton>()) { button.Enabled = _coursePreviewEnabled; button.Tooltip = _coursePreviewBind; }
         details.Children.Add(courseControls);
-        details.Children.Add(Controls(("HAIL", "hail_button"), ("TRADE", "trade_button")));
-        details.Children.Add(Controls(("PORT MARKET", "port_market_button"), ("ATTACK", "attack_button")));
-        details.Children.Add(InfoLabel(_waypointsBind));
-        var contacts = InfoLabel(_chartContactsBind); contacts.Tooltip = "Only visible contacts in discovered cells are plotted.";
-        details.Children.Add(contacts);
-        details.Children.Add(InfoLabel(_positionBind));
-        details.Children.Add(SectionHeader("HORIZON"));
-        var bearing = InfoLabel(_horizonBearingBind); bearing.Tooltip = _horizonBind;
-        var names = InfoLabel(_horizonNamesBind); names.Tooltip = _horizonBind;
-        details.Children.Add(bearing); details.Children.Add(names);
-        details.Children.Add(Controls(("HAIL CONTACT", "hail_contact_button")));
+        details.Children.Add(Controls(("TRADE", "trade_button"), ("PORT MARKET", "port_market_button")));
         details.Children.Add(SectionHeader("BOARDING"));
         details.Children.Add(InfoLabel(_boardingBind));
         details.Children.Add(Controls(("BOARD", "board_button"), ("ACCEPT", "accept_board_button"), ("REJECT", "reject_board_button")));
-        details.Children.Add(new NuiButton("HOSTILE BOARD") { Id = "hostile_board_button", Enabled = _hostileEnabled, Height = 32 });
-        details.Children.Add(InfoLabel(_hostileReason));
-        details.Children.Add(SectionHeader("SHIP STATUS"));
-        details.Children.Add(InfoLabel(_statusBind)); details.Children.Add(InfoLabel(_hullBind));
-        details.Children.Add(InfoLabel(_weaponBind));
-        var damage = InfoLabel(_damageRangeBind); damage.Tooltip = _weaponStatsBind;
-        var cycle = InfoLabel(_cycleArcBind); cycle.Tooltip = _weaponStatsBind;
-        details.Children.Add(damage); details.Children.Add(cycle); details.Children.Add(InfoLabel(_weaponStatusBind));
-        // OFF: ("CANNON", "weapon_cannon_button") and ("HEAVY CANNON", "weapon_heavy_cannon_button"), replaced by the catapult.
-        details.Children.Add(Controls(("CATAPULT", "weapon_catapult_button"), ("BALLISTA", "weapon_ballista_button")));
-        details.Children.Add(Controls(("REPAIR", "repair_button")));
-        details.Children.Add(SectionHeader("COMMAND LOG"));
-        foreach (var bind in _logLines) { var line = InfoLabel(bind); line.Tooltip = _combatMessageBind; details.Children.Add(line); }
-        // OFF: details.Children.Add(Controls(("TEST AUTONOMOUS NAV", "test_navigation_button")));
+        // The hostile boarding reason is now the button's tooltip instead of a line of text below it.
+        details.Children.Add(new NuiButton("HOSTILE BOARD") { Id = "hostile_board_button", Enabled = _hostileEnabled, Height = 32,
+            Width = NauticalChartGeometry.SidebarContentWidth, Margin = 0, Padding = 2, Tooltip = _hostileReason });
         details.Children.Add(Controls(("LEAVE HELM", "leave_button")));
         foreach (var heading in details.Children.OfType<NuiLabel>())
         { heading.Width = NauticalChartGeometry.SidebarContentWidth; heading.Margin = 0; heading.Padding = 2; }
+
+        // Previous layout:
+        // var panel = new NuiColumn { Width = NauticalChartGeometry.SidebarWidth, Height = panelHeight, Margin = 0, Padding = 0 };
+        // panel.Children.Add(InfoLabel(ship.ShipName));
+        // panel.Children.Add(Readouts(_headingBind, 120, _motionBind, 180));
+        // panel.Children.Add(Readouts(_modeBind, 170, _areaBind, 130));
+        // panel.Children.Add(Controls(("LEFT", "left_button"), ("AHEAD", "ahead_button"), ("RIGHT", "right_button")));
+        // var second = Controls(("ASTERN", "astern_button"), ("STOP", "stop_button"), ("DOCK", "dock_button"));
+        // second.Children.OfType<NuiButton>().Single(b => b.Id == "dock_button").Enabled = _dockEnabledBind;
+        // panel.Children.Add(second);
+        // var next = InfoLabel(_nextBind); next.Tooltip = _destinationBind;
+        // var final = InfoLabel(_finalBind); final.Tooltip = _destinationBind;
+        // panel.Children.Add(next); panel.Children.Add(final);
+        // var targetHeading = SectionHeader("SAILING TARGET"); targetHeading.Width = NauticalChartGeometry.SidebarContentWidth;
+        // targetHeading.Margin = 0; targetHeading.Padding = 2;
+        // panel.Children.Add(targetHeading);
+        // var targetName = InfoLabel(_targetNames, 44); targetName.Width = 208;
+        // panel.Children.Add(new NuiList([
+        // SailingNuiLayout.Cell(targetName, 208),
+        // SailingNuiLayout.Cell(new NuiButton(_targetAction) { Id = "sailing_target_select", Enabled = _targetEnabled,
+        // Width = 74, Height = 36, Margin = 0, Padding = 2 }, 74)
+        // ], _targetCount) { Id = "sailing_target_list", Width = NauticalChartGeometry.SidebarContentWidth, Height = 96,
+        // RowHeight = 44, Border = false, Margin = 0, Padding = 0, Scrollbars = NuiScrollbars.Y });
+        // panel.Children.Add(InfoLabel(_targetSummaryBind));
+
+        // float essentialHeight = panel.Children.Sum(c => c.Height ?? 0);
+        // var details = new NuiColumn { Width = NauticalChartGeometry.SidebarContentWidth, Margin = 0, Padding = 0 };
+        // details.Children.Add(InfoLabel(_coursePreviewBind));
+        // var courseControls = Controls(("CONFIRM COURSE", "chart_confirm"), ("CANCEL PREVIEW", "chart_cancel"));
+        // foreach (var button in courseControls.Children.OfType<NuiButton>()) button.Enabled = _coursePreviewEnabled;
+        // details.Children.Add(courseControls);
+        // details.Children.Add(Controls(("HAIL", "hail_button"), ("TRADE", "trade_button")));
+        // details.Children.Add(Controls(("PORT MARKET", "port_market_button"), ("ATTACK", "attack_button")));
+        // details.Children.Add(InfoLabel(_waypointsBind));
+        // var contacts = InfoLabel(_chartContactsBind); contacts.Tooltip = "Only visible contacts in discovered cells are plotted.";
+        // details.Children.Add(contacts);
+        // details.Children.Add(InfoLabel(_positionBind));
+        // details.Children.Add(SectionHeader("HORIZON"));
+        // var bearing = InfoLabel(_horizonBearingBind); bearing.Tooltip = _horizonBind;
+        // var names = InfoLabel(_horizonNamesBind); names.Tooltip = _horizonBind;
+        // details.Children.Add(bearing); details.Children.Add(names);
+        // details.Children.Add(Controls(("HAIL CONTACT", "hail_contact_button")));
+        // details.Children.Add(SectionHeader("BOARDING"));
+        // details.Children.Add(InfoLabel(_boardingBind));
+        // details.Children.Add(Controls(("BOARD", "board_button"), ("ACCEPT", "accept_board_button"), ("REJECT", "reject_board_button")));
+        // details.Children.Add(new NuiButton("HOSTILE BOARD") { Id = "hostile_board_button", Enabled = _hostileEnabled, Height = 32 });
+        // details.Children.Add(InfoLabel(_hostileReason));
+        // details.Children.Add(SectionHeader("SHIP STATUS"));
+        // details.Children.Add(InfoLabel(_statusBind)); details.Children.Add(InfoLabel(_hullBind));
+        // details.Children.Add(InfoLabel(_weaponBind));
+        // var damage = InfoLabel(_damageRangeBind); damage.Tooltip = _weaponStatsBind;
+        // var cycle = InfoLabel(_cycleArcBind); cycle.Tooltip = _weaponStatsBind;
+        // details.Children.Add(damage); details.Children.Add(cycle); details.Children.Add(InfoLabel(_weaponStatusBind));
+        // // OFF: ("CANNON", "weapon_cannon_button") and ("HEAVY CANNON", "weapon_heavy_cannon_button"), replaced by the catapult.
+        // details.Children.Add(Controls(("CATAPULT", "weapon_catapult_button"), ("BALLISTA", "weapon_ballista_button")));
+        // details.Children.Add(Controls(("REPAIR", "repair_button")));
+        // details.Children.Add(SectionHeader("COMMAND LOG"));
+        // foreach (var bind in _logLines) { var line = InfoLabel(bind); line.Tooltip = _combatMessageBind; details.Children.Add(line); }
+        // // OFF: details.Children.Add(Controls(("TEST AUTONOMOUS NAV", "test_navigation_button")));
+        // details.Children.Add(Controls(("LEAVE HELM", "leave_button")));
+        // foreach (var heading in details.Children.OfType<NuiLabel>())
+        // { heading.Width = NauticalChartGeometry.SidebarContentWidth; heading.Margin = 0; heading.Padding = 2; }
         details.Height = details.Children.Sum(c => c.Height ?? 0);
         panel.Children.Add(new NuiGroup { Id = "sailing_additional_controls", Layout = details, Width = NauticalChartGeometry.SidebarWidth,
             Height = panelHeight - essentialHeight, Border = false, Scrollbars = NuiScrollbars.Y, Margin = 0, Padding = 0 });
@@ -427,10 +474,12 @@ public partial class SailingNuiService : IDisposable
         [zoomLabel, ZoomButton("ZOOM -", "chart_zoom_out", 80, "chart_zoom_out_on"),
             ZoomButton("ZOOM +", "chart_zoom_in", 80, "chart_zoom_in_on"),
             ZoomButton("RESET (1x)", "chart_zoom_reset", 104, "chart_zoom_out_on"), north] };
-        var chartToggle = new NuiButton(new NuiBind<string>("chart_toggle")) { Id = "sailing_chart_toggle",
-            Width = NauticalChartGeometry.SidebarContentWidth, Height = 28, Margin = 0, Padding = 2,
-            Tooltip = "Switch chart presentation. Tactical: heading arrows, true-position dots, weapon sectors and Sailing target instruments." };
-        var header = new NuiRow { Width = width, Height = 28, Margin = 0, Padding = 0, Children = [zoomControls, chartToggle] };
+        // The chart mode toggle moved to the top of the helm sidebar.
+        // var chartToggle = new NuiButton(new NuiBind<string>("chart_toggle")) { Id = "sailing_chart_toggle",
+        //     Width = NauticalChartGeometry.SidebarContentWidth, Height = 28, Margin = 0, Padding = 2,
+        //     Tooltip = "Switch chart presentation. Tactical: heading arrows, true-position dots, weapon sectors and Sailing target instruments." };
+        // var header = new NuiRow { Width = width, Height = 28, Margin = 0, Padding = 0, Children = [zoomControls, chartToggle] };
+        var header = new NuiRow { Width = width, Height = 28, Margin = 0, Padding = 0, Children = [zoomControls] };
         return new NuiColumn { Width = width, Height = panelHeight + 28, Margin = 0, Padding = 0, Children =
         [
             header, body

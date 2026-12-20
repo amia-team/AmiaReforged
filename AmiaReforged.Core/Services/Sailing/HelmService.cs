@@ -594,7 +594,9 @@ public class HelmService : IDisposable
                 //    break;
 
                 case "hail_contact_button":
-                    HailOceanContact(shipName, obj.Player);
+                    // HAIL and HAIL CONTACT are one button now: the selected target first, else the nearest horizon contact.
+                    // HailOceanContact(shipName, obj.Player);
+                    Hail(shipName, obj.Player);
                     break;
 
                 case "hail_button":
@@ -1143,6 +1145,13 @@ public class HelmService : IDisposable
         if (target.HelmsmanPCKey != null)
             NwModule.Instance.Players.FirstOrDefault(p => p.PlayerName == target.HelmsmanPCKey)?
                 .SendServerMessage($"The {source.ShipName} is hailing you.");
+    }
+
+    private void Hail(string shipName, NwPlayer player)
+    {
+        ShipState? source = GetShip(shipName);
+        if (source != null && _sailingNuiService.GetSelectedSailingTarget(player, source) != null) HailTarget(shipName, player);
+        else HailOceanContact(shipName, player);
     }
 
     private void HailOceanContact(string shipName, NwPlayer player)

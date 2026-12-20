@@ -1149,11 +1149,14 @@ static class TacticalChartChecks
                 var root = (Anvil.API.NuiColumn)typeof(SailingNuiService).GetMethod("CreateLayout",
                     System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(service, [Ship("layout"), size])!;
                 var header = (Anvil.API.NuiRow)root.Children[0];
-                var toggle = header.Children.OfType<Anvil.API.NuiButton>().Single();
-                check(toggle.Id == "sailing_chart_toggle" && toggle.Width == 304 && toggle.Height == 28 &&
+                // The mode toggle moved from the header to the top of the helm sidebar.
+                var side = (Anvil.API.NuiColumn)((Anvil.API.NuiGroup)((Anvil.API.NuiRow)root.Children[1]).Children[2]).Element!;
+                var toggle = side.Children[0] as Anvil.API.NuiButton;
+                check(toggle is { Id: "sailing_chart_toggle", Width: 304, Height: 32 } &&
+                    !header.Children.OfType<Anvil.API.NuiButton>().Any(b => b.Id == "sailing_chart_toggle") &&
                     header.Height == 28 && header.Children.Sum(c => c.Width ?? 0) <= header.Width &&
                     toggle.Label is Anvil.API.NuiBind<string> { Key: "chart_toggle" },
-                    "The visible mode toggle fits the existing header at every supported chart size.");
+                    "The chart mode toggle is the first control of the helm sidebar at every supported chart size.");
                 check(NauticalChartRecoveryChecks.Elements(root).OfType<Anvil.API.NuiGroup>().Count(g => g.Scrollbars != Anvil.API.NuiScrollbars.None) == 1,
                     "The toggle and tactical readouts add no scrollable groups.");
             }

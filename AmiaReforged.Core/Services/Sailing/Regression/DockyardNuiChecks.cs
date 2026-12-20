@@ -948,16 +948,17 @@ static class NauticalChartRecoveryChecks
                     "Fixed target selection remains outside the scrolling actions, with explicit cell sizes and room for its own vertical scrollbar.");
                 var essential = panel.Children.TakeWhile(e => !ReferenceEquals(e, additional)).ToArray();
                 var buttons = essential.SelectMany(Elements).OfType<NuiButton>().Where(b => b.Id != "sailing_target_select").ToArray();
-                check(buttons.Select(b => b.Id).Order().SequenceEqual(new[] { "ahead_button", "astern_button", "dock_button", "left_button", "right_button", "stop_button" }.Order()) &&
-                    buttons.All(b => b.Width >= 98 && b.Height == 40) && essential.Sum(c => c.Height) + additional.Height == panel.Height,
+                check(buttons.Select(b => b.Id).Order().SequenceEqual(new[] { "sailing_chart_toggle", "ahead_button", "astern_button", "dock_button",
+                        "left_button", "right_button", "stop_button", "hail_contact_button" }.Order()) &&
+                    buttons.All(b => b.Width >= 98 && b.Height >= 32) && essential.Sum(c => c.Height) + additional.Height == panel.Height,
                     "Every helm/docking button has an explicit clickable size and stays in the fixed portion of the panel.");
                 foreach (var row in Elements(panel).OfType<NuiRow>())
                     check(row.Children.All(c => c.Width != null && c.Height != null) && row.Children.Sum(c => c.Width) <= row.Width,
                         "Every control/readout row has explicit sizes that fit its available width without horizontal scrolling.");
+                // The next/final destination labels were removed from the helm to reduce text.
                 check(Elements(panel).OfType<NuiLabel>().All(l => l.Height >= 28 && l.Width <= 304) &&
-                    essential.OfType<NuiLabel>().Any(l => l.Label is NuiBind<string> bind && bind.Key == "chart_next") &&
-                    essential.OfType<NuiLabel>().Any(l => l.Label is NuiBind<string> bind && bind.Key == "chart_final"),
-                    "Navigation/route values are plain readable labels, with separate compact next and final destination fields.");
+                    !Elements(panel).OfType<NuiLabel>().Any(l => l.Label is NuiBind<string> { Key: "chart_next" or "chart_final" }),
+                    "Helm labels stay readable, and the removed route text labels stay out of the helm.");
             }
         }
         finally { foreach (var service in services.Values.OfType<IDisposable>().Reverse()) service.Dispose(); }
@@ -1257,10 +1258,22 @@ static class NauticalChartChecks
                 "Actual layout reserves a scissored square chart and fixed instruments, with vertical scrolling confined to additional controls.");
             var side = (NuiColumn)panel.Element!;
             var buttons = NauticalChartRecoveryChecks.Elements(side).OfType<NuiButton>().Where(b => b.Id != "sailing_target_select").Select(b => b.Id).ToArray();
-            var expected = new[] { "left_button", "ahead_button", "right_button", "astern_button", "stop_button", "dock_button", "hail_button",
-                "trade_button", "port_market_button", "attack_button", "hail_contact_button", "board_button", "accept_board_button", "reject_board_button",
-                "weapon_ballista_button", "weapon_catapult_button", "repair_button",
-                "leave_button", "hostile_board_button", "chart_confirm", "chart_cancel" };
+            // Helm layout v2: HAIL, ATTACK, weapon and REPAIR buttons left the helm; the chart toggle joined it.
+            // var expected = new[] { "left_button", "ahead_button", "right_button", "astern_button", "stop_button", "dock_button", "hail_button",
+            //     "trade_button", "port_market_button", "attack_button", "hail_contact_button", "board_button", "accept_board_button", "reject_board_button",
+            //     "weapon_ballista_button", "weapon_catapult_button", "repair_button",
+            //     "leave_button", "hostile_board_button", "chart_confirm", "chart_cancel" };
+            var expected = new[] { "sailing_chart_toggle", "left_button", "ahead_button", "right_button", "astern_button", "stop_button", "dock_button",
+                "hail_contact_button", "chart_confirm", "chart_cancel", "trade_button", "port_market_button",
+                "board_button", "accept_board_button", "reject_board_button", "hostile_board_button", "leave_button" };
+            check(buttons.SequenceEqual(expected), "Helm buttons appear top to bottom in the agreed order.");
+            var hail = NauticalChartRecoveryChecks.Elements(side).OfType<NuiButton>().Single(b => b.Id == "hail_contact_button");
+            static string SourceFile([System.Runtime.CompilerServices.CallerFilePath] string path = "") => path;
+            string helm = File.ReadAllText(Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(SourceFile()))!, "HelmService.cs"));
+            check(hail.Label is NuiValue<string> { Value: "HAIL" } &&
+                  helm.Contains("if (source != null && _sailingNuiService.GetSelectedSailingTarget(player, source) != null) HailTarget(shipName, player);\n        else HailOceanContact(shipName, player);") &&
+                  helm.Contains("Hail(shipName, obj.Player);"),
+                "One HAIL button hails the selected target, or the nearest horizon contact when nothing is selected.");
             check(buttons.Order().SequenceEqual(expected.Order()) && side.Children.OfType<NuiLabel>().All(l => l.Height >= 28),
                 "Every existing Sailing command remains present, with readable labels and unchanged event identities.");
             var hostileButton = NauticalChartRecoveryChecks.Elements(side).OfType<NuiButton>().Single(b => b.Id == "hostile_board_button");
