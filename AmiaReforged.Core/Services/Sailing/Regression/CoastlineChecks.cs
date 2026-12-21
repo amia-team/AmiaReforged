@@ -326,3 +326,22 @@ static class ShipWakeChecks
         check(calls.Count == 3, "Nothing is re-sent while the ship stays stopped.");
     }
 }
+
+/// <summary>Fixed deeds: only retrieval needs the deed; boarding, helm and command stay communal.</summary>
+static class ShipDeedChecks
+{
+    public static void Run(Action<bool, string> check)
+    {
+        ShipState Ship(string name) => new() { ShipId = name, ShipName = name, DeckAreaResRef = "deck", AreaResRef = "ship_ocean1", ShipType = ShipType.Player };
+        ShipState pearl = Ship("Black Pearl"), storm = Ship("Stormrunner"), sprite = Ship("Sea Sprite");
+        check(ShipDeeds.TagFor(pearl) == "SAILING_DEED_BLACK_PEARL" && ShipDeeds.TagFor(storm) == "SAILING_DEED_STORMRUNNER" &&
+              ShipDeeds.TagFor(sprite) == null, "Black Pearl and Stormrunner have fixed deeds; Sea Sprite has none.");
+        check(ShipDeeds.Satisfied(pearl, ["sailing_deed_black_pearl"]) && ShipDeeds.Satisfied(storm, ["torch", "SAILING_DEED_STORMRUNNER"]),
+            "Carrying the ship's deed satisfies it (tag match ignores case).");
+        check(!ShipDeeds.Satisfied(pearl, []) && !ShipDeeds.Satisfied(pearl, ["SAILING_DEED_STORMRUNNER"]) && !ShipDeeds.Satisfied(storm, ["SAILING_DEED_BLACK_PEARL"]),
+            "No deed, or another ship's deed, does not satisfy it.");
+        check(ShipDeeds.Satisfied(sprite, []), "A communal ship needs no deed.");
+        check(new[] { pearl, storm }.All(s => ShipAccessService.MayBoard(s, "anyone") && ShipAccessService.MayCommand(s, "anyone")),
+            "Deeded ships stay open to anyone for boarding, the helm and crew.");
+    }
+}

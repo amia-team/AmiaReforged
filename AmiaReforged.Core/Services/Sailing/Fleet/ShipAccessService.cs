@@ -17,9 +17,12 @@ public sealed class ShipAccessService(MaritimeLedgerService ledger)
     public static bool MayCommand(ShipState ship, string account) => ship.ShipType != ShipType.Pirate && (Communal(ship) || Owns(ship, account));
     public bool CanBoard(ShipState ship, NwPlayer player) => (Communal(ship) || ledger.Ready && !ledger.IsFrozen(ship)) && MayBoard(ship, MaritimeIdentity.Account(player));
     public bool CanCommand(ShipState ship, NwPlayer player) => (Communal(ship) || ledger.Ready && !ledger.IsFrozen(ship)) && MayCommand(ship, MaritimeIdentity.Account(player));
-    public bool CanRetrieve(ShipState ship, NwPlayer player, bool checkout) =>
+    // public bool CanRetrieve(ShipState ship, NwPlayer player, bool checkout) =>
+    //     CanCommand(ship, player) || ...
+    // Deeded ships (ShipDeeds) also need their deed carried; nothing else about access changes.
+    public bool CanRetrieve(ShipState ship, NwPlayer player, bool checkout) => ShipDeeds.Holds(player, ship) && (
         CanCommand(ship, player) || checkout && ledger.Ready && !ledger.IsFrozen(ship) &&
-        ship.Rental is { Status: ShipRentalStatus.CheckoutPending } rental && rental.RenterAccount == MaritimeIdentity.Account(player);
+        ship.Rental is { Status: ShipRentalStatus.CheckoutPending } rental && rental.RenterAccount == MaritimeIdentity.Account(player));
     public Task<MaritimeResult> AdmitGuestAsync(ShipState ship, NwPlayer captain, NwPlayer guest)
     {
         if (Communal(ship)) return Task.FromResult(MaritimeResult.Ok("Communal boarding consent accepted."));

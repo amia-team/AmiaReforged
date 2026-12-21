@@ -315,6 +315,9 @@ static class DockyardDropdownChecks
         pearl.Hull = 53; pearl.Cargo.Add(new MerchantCargo { ItemId = "grain", Quantity = 7 });
         check(f.Details().Lines[0] == "Ship: Black Pearl" && f.Details().Lines[2] == "Hull: 53 / 100" && f.Details().Lines[3].Contains("7 aboard"),
             "Selection and live state changes immediately update the information projection without rebuilding a window.");
+        check(f.Details().Lines[8] == "Ownership: DEEDED / deed holder retrieves" && f.Details().Lines[6].Contains("AVAILABLE FOR RETRIEVAL") &&
+              f.Details(retrieve: false).Lines[6] == "Availability: Stored / deed required to retrieve",
+            "The dockyard shows Black Pearl as deeded, and says a deed is needed when the viewer cannot retrieve it.");
         check(!s.ChangeMode(99) && !s.Select(999999) && s.Selected?.Ship == pearl, "Invalid modes and dropdown values do not silently pick another ship.");
         check(s.ChangeMode((int)DockyardMode.Rent) && s.Choices.Select(c => c.ShipId).SequenceEqual(f.Offers.Select(o => o.ShipId)) &&
             s.Selected?.ShipId == f.Offers[0].ShipId, "Rent dropdown is populated from configured offers with the first canonical cutter as default.");

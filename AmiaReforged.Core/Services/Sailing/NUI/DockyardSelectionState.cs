@@ -139,10 +139,12 @@ public sealed class DockyardSelectedVessel
                 canonical ? ship!.IsStored ? $"Storage port: {ship.StoredPortId}" : $"Location: {ship.AreaResRef}" : "Location: unavailable",
                 $"Availability: {(choice == null ? unavailable : !canonical ? unavailable : state.Mode == DockyardMode.Rent ? offer!.Availability + " / " + offer.Reason :
                     state.Mode == DockyardMode.ActiveRental ? agreementCurrent && leaseMatches ? agreement!.State : "Agreement unavailable; refresh required" :
-                    !communal ? "No longer a communal vessel" : retrieval ? "STORED / AVAILABLE FOR RETRIEVAL" : "Stored / busy or access unavailable")}",
+                    !communal ? "No longer a communal vessel" : retrieval ? "STORED / AVAILABLE FOR RETRIEVAL" :
+                    stored && ShipDeeds.TagFor(ship!) != null ? "Stored / deed required to retrieve" : "Stored / busy or access unavailable")}",
                 offer != null ? $"{offer.Fee} / {offer.Deposit} / {offer.Damage}" : agreement != null ?
                     $"{agreement.Fee} / {agreement.Deposit} / Refund owed: {rental!.GoldOwed} gp" : "Rental terms: not applicable to communal retrieval",
-                agreement != null ? $"Agreement: {agreement.State}" : offer != null ? "Agreement: new voyage checkout" : "Ownership: COMMUNAL",
+                agreement != null ? $"Agreement: {agreement.State}" : offer != null ? "Agreement: new voyage checkout" :
+                    canonical && ShipDeeds.TagFor(ship!) != null ? "Ownership: DEEDED / deed holder retrieves" : "Ownership: COMMUNAL",
                 agreement != null ? $"{agreement.ReturnStatus}: {agreement.ReturnReason} {agreement.ReturnDetail}" : "Return: use ACTIVE RENTAL for an existing agreement"
             ]
         };
