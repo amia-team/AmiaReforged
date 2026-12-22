@@ -57,6 +57,7 @@ public partial class SailingNuiService
                     payload.Position?.X is not { } x || payload.Position.Y is not { } y) return true;
                 if (!_charts.TryGet(viewer, out var chart) || chart.Viewport != press.Viewport || ship.AreaResRef != press.Area)
                 { evt.Player.SendServerMessage("The chart moved while clicking. Click again to choose a destination."); return true; }
+                chart.SnapToMark(press.Viewport, ref x, ref y); // A click on a learned map's X plots to the spot itself.
                 session.Select(_registry.IsCurrent(ship) ? ship : null, CourseAuthorized(evt.Player, ship),
                     x, y, press.Viewport, out string message);
                 evt.Player.SendServerMessage(message);

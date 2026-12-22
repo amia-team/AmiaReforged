@@ -19,7 +19,9 @@ public sealed class ChartDiscoveryService : IDisposable
     private static readonly Logger Log = LogManager.GetCurrentClassLogger();
     public ChartDiscoveryService(ChartDiscoveryPersistenceService? persistence = null) => _persistence = persistence;
     // Account-wide charts match the available player-oriented design. Never store the raw CD key.
-    private static string Account(NwPlayer player) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(player.CDKey)));
+    // private static string Account(NwPlayer player) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(player.CDKey)));
+    // Charts are per character now (fog and learned maps). Old account-wide chart files are left on disk, unused.
+    private static string Account(NwPlayer player) => MaritimeIdentity.Character(player);
     public long GetRevision(NwPlayer player) => _revisions.GetValueOrDefault(Account(player));
     /// <summary>Read-only cells for rendering; resolve the native account key once per frame.</summary>
     public string CaptureCells(NwPlayer player, string area) => CaptureCells(Account(player), area);

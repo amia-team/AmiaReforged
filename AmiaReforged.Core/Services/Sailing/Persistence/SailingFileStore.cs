@@ -98,6 +98,36 @@ public sealed class SailingFileStore
         return saved;
     }
 
+    // Learned treasure maps: one file per character, kept apart from the chart files (LoadCharts reads every file there).
+    private string TreasureMapPath(string character) => Path.Combine(RootDirectory, "treasure-maps", Key(character) + ".json");
+
+    public async Task<TreasureMapBook?> LoadTreasureMaps(string character)
+    {
+        TreasureMapBook? book = await Read<TreasureMapBook>(TreasureMapPath(character)).ConfigureAwait(false);
+        if (book != null && book.CharacterKey != character)
+            throw new InvalidDataException("Treasure map file identity does not match its storage key.");
+        return book;
+    }
+
+    // Every treasure map dock read on this server. Loaded at module load, before ships are restored, so a ship stored
+    // at a map dock stays there after a restart. Read synchronously: one small file, once.
+    private string TreasureDockPath => Path.Combine(RootDirectory, "treasure-maps", "docks.json");
+
+    public List<IslandLocation>? LoadTreasureDocks()
+    {
+        if (!File.Exists(TreasureDockPath)) return null;
+        return JsonSerializer.Deserialize<List<IslandLocation>>(File.ReadAllBytes(TreasureDockPath))
+            ?? throw new InvalidDataException("Treasure dock file is empty.");
+    }
+
+    public Task SaveTreasureDocks(List<IslandLocation> docks) => Write(TreasureDockPath, docks);
+
+    public Task SaveTreasureMaps(TreasureMapBook book)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(book.CharacterKey);
+        return Write(TreasureMapPath(book.CharacterKey), book);
+    }
+
     private static async Task<T?> Read<T>(string path) where T : class
     {
         // Open first so access errors cannot masquerade as an absent snapshot.

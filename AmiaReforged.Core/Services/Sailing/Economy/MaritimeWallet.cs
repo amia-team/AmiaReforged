@@ -18,6 +18,8 @@ public static class MaritimeIdentity
 {
     public static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
     public static string Account(NwPlayer player) => Hash(player.CDKey);
+    /// <summary>One character on the account: the same key the wallet uses.</summary>
+    public static string Character(NwPlayer player) => Hash(Account(player) + ":" + player.BicFileName);
 }
 
 public sealed class MaritimeWallet : IMaritimeWallet

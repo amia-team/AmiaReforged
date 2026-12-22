@@ -23,4 +23,7 @@ public sealed class IslandLocation
     public float LandingZ { get; set; }
 
     public string? ShipyardTag { get; set; }
+
+    /// <summary>Treasure map dock: the map id a ship needs someone aboard to know (and to be stopped) to dock here. Null for fixed ports.</summary>
+    public string? RequiresMap { get; set; }
 }

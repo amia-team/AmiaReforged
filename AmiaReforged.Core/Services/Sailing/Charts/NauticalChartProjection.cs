@@ -121,7 +121,7 @@ public static class NauticalChartProjection
     public static NauticalChartFrame Capture(ShipState ship, ShipNavigationService navigation,
         IEnumerable<VisibleShipContact> visibleShips, IEnumerable<OceanContact> visibleOcean,
         IEnumerable<ChartLandmark> landmarks, IEnumerable<ChartMarker> markers, IEnumerable<IslandLocation> ports,
-        Func<int, int, bool> discovered, string? selectedSailingTarget = null)
+        Func<int, int, bool> discovered, string? selectedSailingTarget = null, IEnumerable<ChartFeature>? treasureMarks = null)
     {
         var fog = new char[256];
         for (int x = 0; x < 16; x++) for (int y = 0; y < 16; y++) fog[x * 16 + y] = discovered(x, y) ? '1' : '0';
@@ -152,8 +152,13 @@ public static class NauticalChartProjection
             features.Add(new($"land:{landmark.Sprite}:{landmark.X}:{landmark.Y}", "Landmark", landmark.X, landmark.Y, landmark.Sprite, landmark.Width, landmark.Height, false));
         foreach (var marker in markers.Where(m => SameArea(m.AreaResRef) && Known(m.X, m.Y)))
             features.Add(new($"mark:{marker.Sprite}:{marker.X}:{marker.Y}", "Chart marker", marker.X, marker.Y, marker.Sprite, marker.Size, marker.Size, false));
-        foreach (var port in ports.Where(p => SameArea(p.OceanArea) && Known(p.OceanX, p.OceanY)))
+        // foreach (var port in ports.Where(p => SameArea(p.OceanArea) && Known(p.OceanX, p.OceanY)))
+        // Treasure map docks draw no port diamond: their red X shows instead, only to those who know the map.
+        foreach (var port in ports.Where(p => p.RequiresMap == null && SameArea(p.OceanArea) && Known(p.OceanX, p.OceanY)))
             features.Add(new($"port:{port.Id}", port.Name, port.OceanX, port.OceanY, "", 12, 12, true));
+        // Learned treasure maps show even in uncharted fog.
+        foreach (var mark in treasureMarks ?? [])
+            if (mark.Mark && NauticalChartGeometry.InWorld(mark.X, mark.Y)) features.Add(mark);
         var activeRoute = navigation.IsNavigating(ship);
         var route = navigation.GetRoute(ship);
         if (route?.IsComplete == true) activeRoute = false;

@@ -207,8 +207,16 @@ public sealed partial class NauticalChartRenderer
             if (feature.Port)
                 drawings.Add(new NuiDrawListPolyLine(Parchment, false, 1.5f,
                     [rect.X + 6, rect.Y, rect.X + 12, rect.Y + 6, rect.X + 6, rect.Y + 12, rect.X, rect.Y + 6, rect.X + 6, rect.Y]));
+            else if (feature.Mark)
+            {
+                // Learned treasure map: a drawn X, red until the viewer has claimed it.
+                var x = MarkX(rect);
+                drawings.Add(new NuiDrawListLine(MarkInk(feature), false, MarkWidth, new NuiVector(x[0].X, x[0].Y), new NuiVector(x[1].X, x[1].Y)));
+                drawings.Add(new NuiDrawListLine(MarkInk(feature), false, MarkWidth, new NuiVector(x[2].X, x[2].Y), new NuiVector(x[3].X, x[3].Y)));
+            }
             else drawings.Add(new NuiDrawListCircle(Parchment, false, 1, Rect(rect)));
-            if (!feature.Port || frame.ChartMode == SailingChartMode.Tactical) continue;
+            // if (!feature.Port || frame.ChartMode == SailingChartMode.Tactical) continue;
+            if (!(feature.Port || feature.Mark) || frame.ChartMode == SailingChartMode.Tactical) continue;
             var candidates = new[] { new ChartRect(rect.X + 16, rect.Y - 8, 116, 22), new ChartRect(rect.X - 120, rect.Y - 8, 116, 22),
                 new ChartRect(rect.X - 20, rect.Y - 26, 116, 22), new ChartRect(rect.X - 20, rect.Y + 16, 116, 22) };
             var label = candidates.FirstOrDefault(r => r.X >= 0 && r.Y >= 0 && r.X + r.Width <= size && r.Y + r.Height <= size &&
@@ -249,6 +257,31 @@ public sealed partial class NauticalChartRenderer
             Children = [new NuiImage("sailing_map") { Id = SailingNuiService.ChartSurfaceId, Width = size, Height = size,
                 Margin = 0, Padding = 0, ImageAspect = NuiAspect.Stretch, HorizontalAlign = NuiHAlign.Left,
                 VerticalAlign = NuiVAlign.Top, Tooltip = "Click to preview a course. Cyan: preview; red dashes: active course; gold rings: waypoints. Dark fill: uncharted." }] };
+    }
+    // Treasure map X: red, or grey once the viewer has claimed it.
+    private static readonly Color MarkRed = Rgb(214, 38, 38), MarkGrey = Rgb(150, 150, 150);
+    private const float MarkWidth = 3f;
+    private static Color MarkInk(ChartFeature feature) => feature.Claimed ? MarkGrey : MarkRed;
+    /// <summary>The X's two strokes, corner to corner of a 12 px marker grown to 16 px.</summary>
+    public static ChartPoint[] MarkX(ChartRect rect)
+    {
+        float cx = rect.X + rect.Width / 2, cy = rect.Y + rect.Height / 2, h = 8;
+        return [new(cx - h, cy - h), new(cx + h, cy + h), new(cx - h, cy + h), new(cx + h, cy - h)];
+    }
+
+    /// <summary>A chart click within 10 px of a learned map's X moves onto the X, so the course runs to the spot itself.</summary>
+    public bool SnapToMark(ChartViewport viewport, ref float x, ref float y)
+    {
+        if (_frame == null) return false;
+        foreach (var feature in _frame.Features)
+        {
+            if (!feature.Mark) continue;
+            var p = viewport.Project(feature.X, feature.Y);
+            if ((p.X - x) * (p.X - x) + (p.Y - y) * (p.Y - y) > 100) continue;
+            x = p.X; y = p.Y;
+            return true;
+        }
+        return false;
     }
     private static bool Overlaps(ChartRect a, ChartRect b) => a.X < b.X + b.Width && a.X + a.Width > b.X && a.Y < b.Y + b.Height && a.Y + a.Height > b.Y;
     private static NuiRect Rect(ChartRect r) => new(r.X, r.Y, r.Width, r.Height);

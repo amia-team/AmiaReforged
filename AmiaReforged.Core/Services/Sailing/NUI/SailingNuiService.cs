@@ -130,6 +130,7 @@ public partial class SailingNuiService : IDisposable
         _oceanContactService;
 
     private readonly ChartMarkerService _chartMarkerService;
+    private readonly TreasureMapService _treasureMaps;
 
     private readonly ShipVisibilityService
     _shipVisibilityService;
@@ -156,9 +157,10 @@ public partial class SailingNuiService : IDisposable
     ChartLandmarkService chartLandmarkService,
     //HelmService helmService,
     ShipNavigationService shipNavigationService, IslandService islands,
-    ShipRoutePlannerService chartPlanner, PhysicalShipService chartPhysical,
+    ShipRoutePlannerService chartPlanner, PhysicalShipService chartPhysical, TreasureMapService treasureMaps,
     HostileBoardingService? hostileBoarding = null)
     {
+        _treasureMaps = treasureMaps;
         _registry = registry;
         _chartPlanner = chartPlanner;
         _chartPhysical = chartPhysical;
@@ -603,7 +605,7 @@ public partial class SailingNuiService : IDisposable
         string cells = _chartDiscoveryService.CaptureCells(player, ship.AreaResRef);
         var frame = NauticalChartProjection.Capture(ship, _shipNavigationService, visibleShips, visibleOcean,
             _chartLandmarkService.GetLandmarks(ship.AreaResRef), _chartMarkerService.GetMarkers(ship.AreaResRef),
-            _islands.GetIslands(), (x, y) => cells[x * 16 + y] == '1', selected?.ShipId);
+            _islands.GetIslands(), (x, y) => cells[x * 16 + y] == '1', selected?.ShipId, _treasureMaps.Marks(ship, player));
         frame = ApplyCoursePreview(player, ship, token, frame);
         if (_charts.TryGet(player.PlayerName, out var renderer) && _mapGroups.TryGetValue(player.PlayerName, out var mapGroup))
         {

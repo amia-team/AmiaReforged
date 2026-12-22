@@ -8,7 +8,8 @@ public sealed class IslandService
 {
     public string? ShipyardTag { get; set; }
 
-    private readonly List<IslandLocation> _islands =
+    // Not readonly: treasure map docks are added at runtime by swapping in a new list, so a caller iterating the old one is safe.
+    private List<IslandLocation> _islands =
     [
         // -------------------------------------------------------------
         // Driftwood Isle
@@ -65,10 +66,27 @@ public sealed class IslandService
         }
     ];
 
+    /// <summary>Set by TreasureMapService: may this ship use this treasure map dock right now.</summary>
+    public Func<ShipState, IslandLocation, bool>? Usable { get; set; }
+
+    /// <summary>Fixed ports are always usable; a treasure map dock only by a stopped ship with someone aboard who knows the map.</summary>
+    public bool IsUsable(ShipState ship, IslandLocation island) =>
+        island.RequiresMap == null || Usable?.Invoke(ship, island) == true;
+
+    /// <summary>Adds a treasure map dock as a port (storage, retrieval, landing). False if it is not a map dock or the id exists.</summary>
+    public bool RegisterMapDock(IslandLocation dock)
+    {
+        if (string.IsNullOrWhiteSpace(dock.RequiresMap) || string.IsNullOrWhiteSpace(dock.Id) ||
+            _islands.Any(i => string.Equals(i.Id, dock.Id, StringComparison.Ordinal))) return false;
+        _islands = [.. _islands, dock];
+        return true;
+    }
+
     public IslandLocation? GetNearestIsland(
         ShipState ship)
     {
         return _islands
+            .Where(i => IsUsable(ship, i)) // Treasure map docks only for ships that may use them.
             .Where(i =>
                 string.Equals(
                     i.OceanArea,

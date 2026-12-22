@@ -345,3 +345,202 @@ static class ShipDeedChecks
             "Deeded ships stay open to anyone for boarding, the helm and crew.");
     }
 }
+
+/// <summary>Treasure maps: reading, per-character learning, everyone aboard, the drawn X, arrivals, docks and saving.</summary>
+static class TreasureMapChecks
+{
+    static Func<string, string?> Item(Dictionary<string, string> values) => key => values.GetValueOrDefault(key);
+    static Dictionary<string, string> Values(string id, string kind, float x = 200, float y = 330) => new()
+    {
+        ["TMAP_ID"] = id, ["TMAP_NAME"] = id + " name", ["TMAP_AREA"] = "ship_ocean1", ["TMAP_X"] = x.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        ["TMAP_Y"] = y.ToString(System.Globalization.CultureInfo.InvariantCulture), ["TMAP_KIND"] = kind,
+        ["TMAP_LANDING"] = "land_wp", ["TMAP_SHIPYARD"] = "cove_yard", ["TMAP_MONSTER"] = "sea_beast", ["TMAP_COUNT"] = "2"
+    };
+    static TreasureMap Map(string id, string kind, float x = 200, float y = 330)
+    {
+        TreasureMapRules.TryParse(Item(Values(id, kind, x, y)), out var map, out _);
+        return map!;
+    }
+
+    public static void Run(Action<bool, string> check)
+    {
+        // Reading the item.
+        check(TreasureMapRules.TryParse(Item(Values("cove", "dock")), out var dock, out _) && dock!.Kind == TreasureMapKind.Dock &&
+              dock.Radius == TreasureMapRules.DefaultRadius && dock.Landing == "land_wp" && dock.Name == "cove name",
+            "A dock map reads from the item's variables, with the default radius.");
+        var plain = Values("plain", "fishing"); plain.Remove("TMAP_NAME"); plain["TMAP_BONUS"] = "15";
+        check(TreasureMapRules.TryParse(Item(plain), out var fishing, out _) && fishing!.Name == "plain" && fishing.Bonus == 15,
+            "A map without a name uses its id; the fishing bonus is kept.");
+        foreach (var (key, bad) in new[] { ("TMAP_ID", ""), ("TMAP_AREA", ""), ("TMAP_X", "east"), ("TMAP_Y", "-5"), ("TMAP_KIND", "kraken"),
+                     ("TMAP_RADIUS", "0"), ("TMAP_COUNT", "9") })
+        {
+            var values = Values("bad", "monster"); values[key] = bad;
+            check(!TreasureMapRules.TryParse(Item(values), out var refused, out string error) && refused == null && error.Length > 0,
+                $"A map with a bad {key} is refused with a reason.");
+        }
+        var noLanding = Values("nl", "dock"); noLanding.Remove("TMAP_LANDING");
+        var noMonster = Values("nm", "monster"); noMonster.Remove("TMAP_MONSTER");
+        var noYard = Values("ny", "dock"); noYard.Remove("TMAP_SHIPYARD");
+        check(!TreasureMapRules.TryParse(Item(noYard), out _, out string yardError) && yardError.Contains("TMAP_SHIPYARD"),
+            "A dock map needs a shipyard placeable for storage and retrieval.");
+        check(!TreasureMapRules.TryParse(Item(noLanding), out _, out _) && !TreasureMapRules.TryParse(Item(noMonster), out _, out _),
+            "A dock needs a landing waypoint and a monster map needs a creature.");
+
+        // Learning per character, everyone aboard.
+        var ledger = new TreasureMapLedger();
+        check(ledger.Learn("alice", Map("cove", "dock")) == TreasureMapLearn.Learned && ledger.Learn("alice", Map("cove", "dock")) == TreasureMapLearn.Known,
+            "Reading a map teaches it once; reading it again changes nothing.");
+        ledger.Learn("bob", Map("reef", "fishing", 300, 300)); ledger.Learn("bob", Map("cove", "dock"));
+        ledger.Learn("bob", new TreasureMap { Id = "far", Name = "far", AreaResRef = "ship_ocean2", X = 5, Y = 5 });
+        check(ledger.Knows("alice", "cove") && !ledger.Knows("alice", "reef"), "Learning is per character.");
+        var known = ledger.Known(["alice", "bob"], "ship_ocean1");
+        check(known.Select(m => m.Id).SequenceEqual(["cove", "reef"]), "Everyone aboard sees the union of their maps, once each, in the ship's area only.");
+        var marks = ledger.Marks(["alice", "bob"], "alice", "ship_ocean1");
+        check(marks.Count == 2 && marks.All(m => m.Mark && !m.Claimed && !m.Port && m.Sprite == ""), "Chart marks are drawn X marks, not ports or artwork.");
+        check(ledger.TakeDirty().OrderBy(c => c).SequenceEqual(["alice", "bob"]) && ledger.TakeDirty().Length == 0, "Learning marks the book for saving once.");
+
+        // The mark shows in uncharted fog, and is drawn as a red X at 1x and zoomed.
+        var areas = new SailingAreaService(); var navigation = new ShipNavigationService(new ShipObstacleService(), areas);
+        var own = new ShipState { ShipId = "tm-own", ShipName = "tm-own", DeckAreaResRef = "deck", AreaResRef = "ship_ocean1", X = 200, Y = 330 };
+        NauticalChartFrame Frame(IReadOnlyList<ChartFeature> m) => NauticalChartProjection.Capture(own, navigation, [], [], [], [], [], (_, _) => false, null, m);
+        var frame = Frame(marks);
+        check(frame.Features.Count(f => f.Mark) == 2, "Learned marks show even where the chart is uncharted.");
+        static bool Red(NuiDrawListItem d) => d is NuiDrawListLine { Color: NuiValue<Color> ink } && ink.Value.Equals(new Color(214, 38, 38, 255));
+        var renderer = new NauticalChartRenderer();
+        var layout = renderer.Prepare(frame, 640).Layout!.DrawList!;
+        int lastFog = layout.FindLastIndex(d => d.Enabled is NuiBind<bool> b && b.Key.StartsWith("chart_f"));
+        check(layout.Count(Red) == 4 && layout.FindIndex(Red) > lastFog, "At 1x each mark is two red strokes, drawn above the fog.");
+        float cx = NauticalChartGeometry.Project(200, 330, 640).X + 6, cy = NauticalChartGeometry.Project(200, 330, 640).Y - 5;
+        check(renderer.SnapToMark(ChartViewport.Create(640), ref cx, ref cy) && Math.Abs(cx - NauticalChartGeometry.Project(200, 330, 640).X) < 0.01f,
+            "A click next to the X snaps onto it, so the course runs to the spot.");
+        float fx = 10, fy = 10;
+        check(!renderer.SnapToMark(ChartViewport.Create(640), ref fx, ref fy) && fx == 10, "A click away from any X is left alone.");
+        renderer.ToggleMode();
+        while (renderer.Zoom < 4) renderer.HandleZoomControl("chart_zoom_in");
+        var zoomed = renderer.Prepare(frame, 640);
+        var zoomLayout = zoomed.Layout!.DrawList!;
+        int firstCoast = zoomLayout.FindIndex(d => d is ChartBoundPolyLine b && b.Points.Key.StartsWith("chart_c"));
+        check(zoomLayout.Count(Red) == 4 && zoomLayout.FindIndex(Red) > firstCoast && firstCoast >= 0 &&
+              zoomed.Changes.Any(c => c.Key.EndsWith("_x1a") && c.Value is ChartPoint),
+            "Tactical 4x draws the red X above the coastlines, positioned by binds.");
+        var again = renderer.Prepare(frame, 640);
+        check(again.Layout == null && again.Changes.Count == 0, "Nothing is re-sent while the marks are unchanged.");
+
+        // Arrivals: stopped inside the radius with a knower aboard.
+        var arrivals = new TreasureMapLedger();
+        arrivals.Learn("alice", Map("cove", "dock")); arrivals.Learn("alice", Map("beast", "monster", 260, 330));
+        arrivals.Learn("alice", Map("chest", "treasure", 300, 330)); arrivals.Learn("alice", Map("reef", "fishing", 220, 330));
+        var crew = new List<string> { "alice" };
+        var ship = new ShipState { ShipId = "tm-ship", ShipName = "tm-ship", DeckAreaResRef = "deck", AreaResRef = "ship_ocean1", X = 203, Y = 331 };
+        check(arrivals.Update([ship], _ => crew).Count == 0 && !arrivals.IsStopped(ship), "First sighting is not a stop.");
+        var first = arrivals.Update([ship], _ => crew);
+        check(first.Count == 1 && first[0].Map.Id == "cove" && arrivals.IsStopped(ship), "Stopped inside the radius arrives at that map.");
+        check(arrivals.Update([ship], _ => crew).Count == 0, "Staying stopped does not arrive again.");
+        ship.X = 230; arrivals.Update([ship], _ => crew);
+        check(arrivals.Update([ship], _ => crew).Count == 0, "Stopped outside every radius arrives nowhere (reef is 10 units away).");
+        ship.X = 222; arrivals.Update([ship], _ => crew);
+        check(arrivals.Update([ship], _ => []).Count == 0, "Nobody aboard who knows the map: no arrival.");
+        check(arrivals.Update([ship], _ => crew) is [{ Map.Id: "reef" }], "Fishing spots arrive once a knower is aboard.");
+        ship.X = 300; arrivals.Update([ship], _ => crew);
+        check(arrivals.Update([ship], _ => crew).Count == 0, "Treasure maps have no arrival yet.");
+        ship.X = 260; arrivals.Update([ship], _ => crew); arrivals.TakeDirty();
+        crew.Add("carol");
+        var beast = arrivals.Update([ship], _ => crew);
+        check(beast is [{ Map.Kind: TreasureMapKind.Monster, Characters.Count: 2 }] && arrivals.IsClaimed("alice", "beast") && arrivals.IsClaimed("carol", "beast") &&
+              arrivals.TakeDirty().Length == 2, "A monster map arrives once, and everyone aboard claims it.");
+        ship.X = 250; arrivals.Update([ship], _ => crew); ship.X = 260; arrivals.Update([ship], _ => crew);
+        check(arrivals.Update([ship], _ => crew).Count == 0, "Coming back: no second monster for the same crew.");
+        crew.Add("dave"); ship.X = 250; arrivals.Update([ship], _ => crew); ship.X = 260; arrivals.Update([ship], _ => crew);
+        check(arrivals.Update([ship], _ => crew).Count == 1, "A character who has not claimed it brings the monster again (once per character).");
+        check(arrivals.Marks(["alice"], "alice", "ship_ocean1").Single(m => m.Id == "tmap:beast").Claimed &&
+              !arrivals.Marks(["alice"], "alice", "ship_ocean1").Single(m => m.Id == "tmap:cove").Claimed, "A claimed map is drawn grey for that viewer.");
+        var grey = new NauticalChartRenderer().Prepare(Frame(arrivals.Marks(["alice"], "alice", "ship_ocean1")), 640).Layout!.DrawList!;
+        check(grey.Count(d => d is NuiDrawListLine { Color: NuiValue<Color> ink } && ink.Value.Equals(new Color(150, 150, 150, 255))) == 2, "The claimed X is drawn in grey.");
+        var moving = new ShipState { ShipId = "tm-moving", ShipName = "tm-moving", DeckAreaResRef = "deck", AreaResRef = "ship_ocean1", X = 200, Y = 330 };
+        arrivals.Update([moving], _ => crew); moving.X += 0.5f;
+        check(arrivals.Update([moving], _ => crew).Count == 0, "A moving ship never arrives.");
+
+        // Docks: only stopped, only with a knower aboard, landing at the waypoint.
+        (string, float, float, float)? Landing(string tag) => tag == "land_wp" ? ("island_area", 10, 20, 0) : null;
+        ship.X = 202; arrivals.Update([ship], _ => crew);
+        check(arrivals.Docks(ship, crew, Landing).Count == 0, "A ship that just moved has no dock.");
+        arrivals.Update([ship], _ => crew);
+        var docks = arrivals.Docks(ship, crew, Landing);
+        check(docks is [{ Id: "tmap:cove", LandingArea: "island_area", DockRadius: TreasureMapRules.DefaultRadius }] && arrivals.Docks(ship, ["zed"], Landing).Count == 0,
+            "A stopped ship with a knower aboard can go ashore at a learned dock; without a knower it cannot.");
+        var landfall = ShipDisembarkRules.Resolve(ship, docks, area => area == "ship_ocean1");
+        check(landfall is { PortId: "tmap:cove", AreaResRef: "island_area", X: 10, Y: 20 }, "The disembark rules land players at the dock map's waypoint.");
+        check(arrivals.Docks(ship, crew, _ => null).Count == 0, "A missing landing waypoint gives no dock.");
+
+        // Dock ports with storage: registered in the island list, usable only stopped with a knower aboard.
+        var port = TreasureMapLedger.DockFor(Map("cove", "dock"), ("island_area", 10, 20, 0));
+        check(port is { Id: "tmap:cove", RequiresMap: "cove", ShipyardTag: "cove_yard", LandingArea: "island_area" } &&
+              TreasureMapLedger.ValidDock(port) && ShipPortService.AcceptsStorage(ship, port),
+            "A dock map becomes a port with a shipyard, so ships can be stored and retrieved there.");
+        var noShipyard = TreasureMapLedger.DockFor(Map("cove", "dock"), ("island_area", 10, 20, 0)); noShipyard.ShipyardTag = null;
+        check(!TreasureMapLedger.ValidDock(new IslandLocation { Id = "southport", RequiresMap = "x", ShipyardTag = "y", OceanArea = "a", LandingArea = "b", DockRadius = 5 }) &&
+              !TreasureMapLedger.ValidDock(noShipyard), "Saved docks must be map docks with a shipyard.");
+        var islands = new IslandService();
+        int fixedPorts = islands.GetIslands().Count;
+        var before = islands.GetIslands();
+        check(islands.RegisterMapDock(port) && !islands.RegisterMapDock(TreasureMapLedger.DockFor(Map("cove", "dock"), ("x", 1, 1, 0))) &&
+              islands.GetIslands().Count == fixedPorts + 1 && before.Count == fixedPorts &&
+              !islands.RegisterMapDock(new IslandLocation { Id = "plain" }),
+            "A map dock registers once, never twice; a list already being read is untouched; only map docks register.");
+        var docking = new TreasureMapLedger(); docking.Learn("alice", Map("cove", "dock"));
+        islands.Usable = (s, d) => d.RequiresMap is { } id && docking.CanUseDock(s, id);
+        var harbour = new ShipState { ShipId = "tm-harbour", ShipName = "tm-harbour", DeckAreaResRef = "deck", AreaResRef = "ship_ocean1", X = 201, Y = 330 };
+        docking.Update([harbour], _ => ["alice"]);
+        check(islands.GetNearestIsland(harbour)?.Id != "tmap:cove", "A ship that just arrived (not yet stopped) cannot dock at the map dock.");
+        docking.Update([harbour], _ => ["bob"]);
+        check(islands.GetNearestIsland(harbour)?.Id != "tmap:cove" && !islands.IsUsable(harbour, port), "Without a knower aboard the map dock is invisible to docking.");
+        docking.Update([harbour], _ => ["bob", "alice"]);
+        check(islands.GetNearestIsland(harbour)?.Id == "tmap:cove" && islands.IsUsable(harbour, port) &&
+              islands.GetIslands().Where(p => p.Id != "tmap:cove").All(p => islands.IsUsable(harbour, p)),
+            "Stopped with a knower aboard, the map dock is the nearest port; fixed ports are always usable.");
+        check(ShipDisembarkRules.Resolve(harbour, islands.GetIslands().Where(p => islands.IsUsable(harbour, p)), a => a == "ship_ocean1") is { PortId: "tmap:cove" },
+            "Going ashore lands at the map dock's waypoint too.");
+        harbour.X += 1; docking.Update([harbour], _ => ["alice"]);
+        check(!islands.IsUsable(harbour, port), "Moving off again closes the map dock.");
+        var chartPorts = NauticalChartProjection.Capture(harbour, navigation, [], [], [], [], islands.GetIslands(), (_, _) => true);
+        check(chartPorts.Features.All(f => f.Id != "port:tmap:cove") && chartPorts.Features.Any(f => f.Port),
+            "Map docks draw no port diamond; fixed ports still do.");
+
+        // Saving: merge keeps what was learned before the load, skips bad saved maps; the file round trips.
+        var load = new TreasureMapLedger();
+        load.Learn("erin", Map("new", "fishing")); load.TakeDirty();
+        var saved = new TreasureMapBook { CharacterKey = "erin", Maps = [Map("old", "dock"), Map("old", "dock") with { Name = "dup" },
+            Map("cove", "dock") with { X = 9999 }], Claimed = ["beast", "", "beast"] };
+        check(load.Merge(saved) && load.Book("erin").Maps.Select(m => m.Id).OrderBy(i => i).SequenceEqual(["new", "old"]) &&
+              load.Book("erin").Claimed.SequenceEqual(["beast"]) && load.TakeDirty().SequenceEqual(["erin"]),
+            "Loading merges the saved book with maps learned before it arrived, and skips bad or repeated entries.");
+        var fresh = new TreasureMapLedger();
+        check(!fresh.Merge(new TreasureMapBook { CharacterKey = "finn", Maps = [Map("old", "dock")] }) && fresh.TakeDirty().Length == 0,
+            "Loading an unchanged book does not save it again.");
+        string directory = Path.Combine(Path.GetTempPath(), "sailing-tmap-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var files = new SailingFileStore(new ShipPersistenceOptions { DataDirectory = directory });
+            files.SaveTreasureMaps(load.Book("erin")).GetAwaiter().GetResult();
+            var back = files.LoadTreasureMaps("erin").GetAwaiter().GetResult();
+            check(back != null && back.Maps.Select(m => m.Id).OrderBy(i => i).SequenceEqual(["new", "old"]) &&
+                  back.Maps.Single(m => m.Id == "old").Kind == TreasureMapKind.Dock && back.Claimed.SequenceEqual(["beast"]),
+                "Learned maps and claims survive a save and reload.");
+            check(files.LoadTreasureMaps("nobody").GetAwaiter().GetResult() == null, "A character with no file has no maps.");
+            check(files.LoadTreasureDocks() == null, "No dock file: no map docks.");
+            files.SaveTreasureDocks([TreasureMapLedger.DockFor(Map("cove", "dock"), ("island_area", 10, 20, 0))]).GetAwaiter().GetResult();
+            var restarted = new IslandService();
+            var loaded = files.LoadTreasureDocks()!;
+            check(loaded.All(TreasureMapLedger.ValidDock) && loaded.All(restarted.RegisterMapDock) &&
+                  restarted.GetIslands().Any(i => i.Id == "tmap:cove" && i.ShipyardTag == "cove_yard" && i.LandingX == 10),
+                "After a restart the dock file registers the map docks again, so ships stored there stay there.");
+            File.Delete(Path.Combine(directory, "treasure-maps", "docks.json"));
+            string path = Directory.GetFiles(Path.Combine(directory, "treasure-maps")).Single();
+            File.WriteAllText(path, File.ReadAllText(path).Replace("\"erin\"", "\"mallory\""));
+            bool refused = false;
+            try { files.LoadTreasureMaps("erin").GetAwaiter().GetResult(); } catch (InvalidDataException) { refused = true; }
+            check(refused, "A file whose owner does not match is refused, never loaded into the wrong character.");
+        }
+        finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
+    }
+}

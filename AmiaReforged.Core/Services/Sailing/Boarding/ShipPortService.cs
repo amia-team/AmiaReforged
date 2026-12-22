@@ -18,10 +18,18 @@ public sealed class ShipPortService : IDisposable
     private readonly ShipStatePersistenceService persistence;
     private readonly ShipAccessService? access;
     private readonly SailingAreaService sailingAreas;
+    private readonly TreasureMapService? treasureMaps;
+    // Ports for going ashore: the fixed islands plus learned dock maps this ship can use right now (stopped, a knower aboard).
+    // private IEnumerable<IslandLocation> LandingPorts(ShipState ship) =>
+    //     treasureMaps == null ? islands.GetIslands() : islands.GetIslands().Concat(treasureMaps.Docks(ship));
+    // Treasure map docks are now real ports (with storage); they are only usable by a stopped ship with a knower aboard.
+    private IEnumerable<IslandLocation> LandingPorts(ShipState ship) => islands.GetIslands().Where(p => islands.IsUsable(ship, p));
     public ShipPortService(ShipRegistryService registry, PhysicalShipService physical,
         ShipStorageService storage, IslandService islands, ShipNavigationService navigation,
-        ShipBoardingService boarding, ShipStatePersistenceService persistence, SailingAreaService sailingAreas, ShipAccessService? access = null)
+        ShipBoardingService boarding, ShipStatePersistenceService persistence, SailingAreaService sailingAreas, ShipAccessService? access = null,
+        TreasureMapService? treasureMaps = null)
     {
+        this.treasureMaps = treasureMaps;
         this.registry = registry; this.physical = physical; this.storage = storage; this.islands = islands;
         this.navigation = navigation; this.boarding = boarding; this.persistence = persistence; this.access = access;
         this.sailingAreas = sailingAreas;
@@ -44,7 +52,8 @@ public sealed class ShipPortService : IDisposable
 
     public bool TryPlanDisembark(ShipState ship, out ShipLandfall? landfall)
     {
-        landfall = ShipDisembarkRules.Resolve(ship, islands.GetIslands(), sailingAreas.ContainsArea);
+        // landfall = ShipDisembarkRules.Resolve(ship, islands.GetIslands(), sailingAreas.ContainsArea);
+        landfall = ShipDisembarkRules.Resolve(ship, LandingPorts(ship), sailingAreas.ContainsArea);
         return landfall != null && TryGetLandfallLocation(ship, landfall, out _);
     }
 
@@ -60,14 +69,16 @@ public sealed class ShipPortService : IDisposable
             if (player.IsValid) player.SendServerMessage("You are no longer aboard this ship, or a transfer is already in progress.");
             return false;
         }
-        ShipLandfall? landfall = capturedLandfall ?? ShipDisembarkRules.Resolve(ship, islands.GetIslands(), sailingAreas.ContainsArea);
+        // ShipLandfall? landfall = capturedLandfall ?? ShipDisembarkRules.Resolve(ship, islands.GetIslands(), sailingAreas.ContainsArea);
+        ShipLandfall? landfall = capturedLandfall ?? ShipDisembarkRules.Resolve(ship, LandingPorts(ship), sailingAreas.ContainsArea);
         if (landfall == null)
         { player.SendServerMessage(ShipDisembarkRules.UnavailableMessage); return false; }
         if (!TryGetLandfallLocation(ship, landfall, out Location? destination))
         { player.SendServerMessage($"The configured landfall at {landfall.PortName} is unavailable. You remain aboard."); return false; }
         bool Valid() => registry.IsCurrent(ship) &&
             validateParty?.Invoke() != false &&
-            ShipDisembarkRules.StillEligible(ship, landfall, islands.GetIslands(), sailingAreas.ContainsArea) &&
+            // ShipDisembarkRules.StillEligible(ship, landfall, islands.GetIslands(), sailingAreas.ContainsArea) &&
+            ShipDisembarkRules.StillEligible(ship, landfall, LandingPorts(ship), sailingAreas.ContainsArea) &&
             destination!.Area.IsValid && destination.IsWalkable && !IsShipInterior(landfall.AreaResRef);
         // Selected-player transfer: no IsDocking reservation, storage, navigation or rental mutation.
         // The shared transfer owns the player reservation and commits detach callbacks only after arrival.

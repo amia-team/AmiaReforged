@@ -113,8 +113,11 @@ public class HelmService : IDisposable
         ShipTradeNuiService tradeNui,
         ShipSpellEffectStateService shipSpellEffectStateService,
         ShipStorageService shipStorageService,
-        SailingAreaService sailingAreaService, ShipPartyTransitionService partyTravel, HostileBoardingService? hostileBoarding = null)
+        SailingAreaService sailingAreaService, ShipPartyTransitionService partyTravel, TreasureMapService treasureMaps,
+        HostileBoardingService? hostileBoarding = null)
     {
+        _treasureMaps = treasureMaps;
+        _treasureMaps.DockRegistered += RefreshWorldInteractions; // A newly read dock map hooks up its shipyard.
         _registry = registry;
         _movement = movement;
         _ports = ports;
@@ -198,6 +201,7 @@ public class HelmService : IDisposable
     {
         if (_disposed || _module != null) return;
         module.OnClientLeave += HandleClientLeave;
+        _treasureMaps.InitializeModule(module);
         _module = module;
     }
 
@@ -1818,6 +1822,7 @@ public class HelmService : IDisposable
     }
 */
     private readonly ShipWakeService _wake = new();
+    private readonly TreasureMapService _treasureMaps;
 
     public async Task NavigateAllShips()
     {
@@ -1864,6 +1869,7 @@ public class HelmService : IDisposable
                 if (players.TryGetValue(name, out NwPlayer? player))
                     try { _chartDiscoveryService.RevealAroundShip(player, ship); }
                     catch (Exception ex) { Log.Error(ex, "Chart refresh failed for {0}.", name); }
+        try { _treasureMaps.Tick(fleet); } catch (Exception ex) { Log.Error(ex, "Treasure map arrival check failed."); }
         await _pirateAiService.UpdatePirates(fleet);
         await NwTask.SwitchToMainThread();
         foreach (ShipState pirate in fleet.Where(s => s.ShipType == ShipType.Pirate && s.IsActiveWorld))
@@ -2411,6 +2417,7 @@ public class HelmService : IDisposable
         _module = null;
         if (module == null) return;
         module.OnClientLeave -= HandleClientLeave;
+        _treasureMaps.DockRegistered -= RefreshWorldInteractions;
         if (!module.IsValid) return;
         foreach (NwPlayer player in module.Players.ToArray())
         { player.OnNuiEvent -= HandleSailingNuiEvent; _sailingNuiService.Close(player); }

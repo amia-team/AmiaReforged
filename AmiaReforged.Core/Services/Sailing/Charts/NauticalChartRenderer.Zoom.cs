@@ -26,7 +26,13 @@ public sealed partial class NauticalChartRenderer
             values[key + "_points"] = new ChartPolygon(rect, true);
             bool on = viewport.Contains(feature.X, feature.Y);
             values[key + "_on"] = on;
-            if (!feature.Port || frame.ChartMode == SailingChartMode.Tactical) continue;
+            if (feature.Mark)
+            {
+                var x = MarkX(rect);
+                values[key + "_x1a"] = x[0]; values[key + "_x1b"] = x[1]; values[key + "_x2a"] = x[2]; values[key + "_x2b"] = x[3];
+            }
+            // if (!feature.Port || frame.ChartMode == SailingChartMode.Tactical) continue;
+            if (!(feature.Port || feature.Mark) || frame.ChartMode == SailingChartMode.Tactical) continue;
             var candidates = new[] { new ChartRect(rect.X + 16, rect.Y - 8, 116, 22), new ChartRect(rect.X - 120, rect.Y - 8, 116, 22),
                 new ChartRect(rect.X - 20, rect.Y - 26, 116, 22), new ChartRect(rect.X - 20, rect.Y + 16, 116, 22) };
             var label = on ? candidates.FirstOrDefault(r => r.X >= 0 && r.Y >= 0 && r.X + r.Width <= viewport.Size && r.Y + r.Height <= viewport.Size &&
@@ -70,8 +76,17 @@ public sealed partial class NauticalChartRenderer
         {
             var feature = frame.Features[i]; string key = $"chart_g{i}";
             if (feature.Port) drawings.Add(new ChartBoundPolyLine(Parchment, false, 1.5f, key + "_points") { Enabled = new NuiBind<bool>(key + "_on") });
+            else if (feature.Mark)
+            {
+                // Learned treasure map: a drawn X, red until the viewer has claimed it.
+                drawings.Add(new NuiDrawListLine(MarkInk(feature), false, MarkWidth, new NuiBind<NuiVector>(key + "_x1a"), new NuiBind<NuiVector>(key + "_x1b"))
+                    { Enabled = new NuiBind<bool>(key + "_on") });
+                drawings.Add(new NuiDrawListLine(MarkInk(feature), false, MarkWidth, new NuiBind<NuiVector>(key + "_x2a"), new NuiBind<NuiVector>(key + "_x2b"))
+                    { Enabled = new NuiBind<bool>(key + "_on") });
+            }
             else drawings.Add(new NuiDrawListCircle(Parchment, false, 1, new NuiBind<NuiRect>(key + "_rect")) { Enabled = new NuiBind<bool>(key + "_on") });
-            if (feature.Port && frame.ChartMode == SailingChartMode.Exploration)
+            // if (feature.Port && frame.ChartMode == SailingChartMode.Exploration)
+            if ((feature.Port || feature.Mark) && frame.ChartMode == SailingChartMode.Exploration)
                 drawings.Add(new NuiDrawListText(Parchment, new NuiBind<NuiRect>(key + "_label_rect"), feature.Name)
                     { Enabled = new NuiBind<bool>(key + "_label_on") });
         }

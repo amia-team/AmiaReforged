@@ -6,7 +6,13 @@ public enum ChartContactKind { Neutral, Player, Merchant, Pirate, OwnShip }
 public enum SailingChartMode { Exploration, Tactical }
 public sealed record ChartShipMarker(string Id, string Name, float X, float Y, Heading? Heading,
     string Sprite, ChartContactKind Kind, bool Selected = false);
-public sealed record ChartFeature(string Id, string Name, float X, float Y, string Sprite, float Width, float Height, bool Port);
+public sealed record ChartFeature(string Id, string Name, float X, float Y, string Sprite, float Width, float Height, bool Port)
+{
+    /// <summary>A learned treasure map: a drawn red X, shown even in uncharted fog.</summary>
+    public bool Mark { get; init; }
+    /// <summary>The viewer has claimed this map (drawn grey).</summary>
+    public bool Claimed { get; init; }
+}
 public sealed record ChartRoutePoint(string Area, float X, float Y, bool Final);
 public sealed record ChartRouteSegment(ChartPoint From, ChartPoint To);
 
