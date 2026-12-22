@@ -114,8 +114,9 @@ public class HelmService : IDisposable
         ShipSpellEffectStateService shipSpellEffectStateService,
         ShipStorageService shipStorageService,
         SailingAreaService sailingAreaService, ShipPartyTransitionService partyTravel, TreasureMapService treasureMaps,
-        HostileBoardingService? hostileBoarding = null)
+        FishingService fishing, HostileBoardingService? hostileBoarding = null)
     {
+        _fishing = fishing;
         _treasureMaps = treasureMaps;
         _treasureMaps.DockRegistered += RefreshWorldInteractions; // A newly read dock map hooks up its shipyard.
         _registry = registry;
@@ -217,6 +218,8 @@ public class HelmService : IDisposable
                 helm.OnLeftClick += HandleHelmClick;
             }
         }
+
+        _fishing.RegisterInteractions(); // SAILING_FISHING stations on ship decks.
 
         foreach (IslandLocation island in
             _islandService.GetIslands())
@@ -596,6 +599,10 @@ public class HelmService : IDisposable
                 //    TestNavigation(
                 //    shipName);
                 //    break;
+
+                case "nets_button":
+                    _fishing.ToggleNets(ship, obj.Player);
+                    break;
 
                 case "hail_contact_button":
                     // HAIL and HAIL CONTACT are one button now: the selected target first, else the nearest horizon contact.
@@ -1823,6 +1830,7 @@ public class HelmService : IDisposable
 */
     private readonly ShipWakeService _wake = new();
     private readonly TreasureMapService _treasureMaps;
+    private readonly FishingService _fishing;
 
     public async Task NavigateAllShips()
     {
@@ -1870,6 +1878,7 @@ public class HelmService : IDisposable
                     try { _chartDiscoveryService.RevealAroundShip(player, ship); }
                     catch (Exception ex) { Log.Error(ex, "Chart refresh failed for {0}.", name); }
         try { _treasureMaps.Tick(fleet); } catch (Exception ex) { Log.Error(ex, "Treasure map arrival check failed."); }
+        try { _fishing.Tick(fleet); } catch (Exception ex) { Log.Error(ex, "Fishing tick failed."); }
         await _pirateAiService.UpdatePirates(fleet);
         await NwTask.SwitchToMainThread();
         foreach (ShipState pirate in fleet.Where(s => s.ShipType == ShipType.Pirate && s.IsActiveWorld))

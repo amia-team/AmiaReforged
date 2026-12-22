@@ -130,6 +130,12 @@ public sealed class TreasureMapLedger
         return arrivals;
     }
 
+    /// <summary>Fishing bonus at the ship's position: the best TMAP_BONUS of the fishing spots someone aboard knows
+    /// and the ship is inside (any speed). 0 elsewhere.</summary>
+    public int FishingBonus(ShipState ship, IReadOnlyList<string> characters) =>
+        characters.Count == 0 ? 0 : Known(characters, ship.AreaResRef)
+            .Where(m => m.Kind == TreasureMapKind.Fishing && Inside(ship, m)).Select(m => m.Bonus).DefaultIfEmpty(0).Max();
+
     /// <summary>May this ship use a treasure map dock: stopped, with someone aboard (at the last tick) who knows the map.</summary>
     public bool CanUseDock(ShipState ship, string mapId) =>
         IsStopped(ship) && _crew.TryGetValue(ship.ShipId, out var crew) && crew.Any(c => Knows(c, mapId));

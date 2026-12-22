@@ -544,3 +544,122 @@ static class TreasureMapChecks
         finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
     }
 }
+
+/// <summary>Fishing: odds, water, casts, nets, deck visuals, markets and the treasure map bonus.</summary>
+static class FishingChecks
+{
+    public static void Run(Action<bool, string> check)
+    {
+        // Odds.
+        foreach (FishingWater water in Enum.GetValues<FishingWater>())
+            foreach (FishingMotion motion in Enum.GetValues<FishingMotion>())
+            {
+                float rodChance = FishingOdds.Chance(FishingGear.Rod, water, motion), netChance = FishingOdds.Chance(FishingGear.Net, water, motion);
+                check(rodChance is > 0 and < 1 && netChance > rodChance && netChance <= 0.9f, $"{water} {motion}: nets catch more often than a rod.");
+                check(FishingOdds.Chance(FishingGear.Rod, water, motion, 15) > rodChance && FishingOdds.Chance(FishingGear.Rod, water, motion, 500) == FishingOdds.MaximumChance,
+                    $"{water} {motion}: a bonus raises the odds, capped.");
+                check(FishingOdds.Table(FishingGear.Net, water, motion).Where(e => e.Fish == FishingOdds.DragonscaleMarlin).Sum(e => e.Weight) * 2 ==
+                      FishingOdds.Table(FishingGear.Rod, water, motion).Where(e => e.Fish == FishingOdds.DragonscaleMarlin).Sum(e => e.Weight),
+                    $"{water} {motion}: nets bring in half as many marlin.");
+            }
+        check(FishingOdds.Chance(FishingGear.Rod, FishingWater.Shallows, FishingMotion.Still) > FishingOdds.Chance(FishingGear.Rod, FishingWater.OpenOcean, FishingMotion.Still),
+            "Still in the shallows bites more than still in open water.");
+        check(FishingOdds.Table(FishingGear.Rod, FishingWater.Shallows, FishingMotion.Still).All(e => e.Fish != FishingOdds.DragonscaleMarlin) &&
+              FishingOdds.Table(FishingGear.Rod, FishingWater.OpenOcean, FishingMotion.Moving).Single(e => e.Fish == FishingOdds.DragonscaleMarlin).Weight >
+              FishingOdds.Table(FishingGear.Rod, FishingWater.OpenOcean, FishingMotion.Still).Single(e => e.Fish == FishingOdds.DragonscaleMarlin).Weight,
+            "Marlin only in open water, more while trolling.");
+        var random = new Random(7); int rolls = 40000, caught = 0, marlin = 0;
+        for (int i = 0; i < rolls; i++)
+            if (FishingOdds.Roll(FishingGear.Rod, FishingWater.OpenOcean, FishingMotion.Moving, 0, random) is { } fish) { caught++; if (fish == FishingOdds.DragonscaleMarlin) marlin++; }
+        check(Math.Abs(caught / (float)rolls - 0.5f) < 0.02f && Math.Abs(marlin / (float)caught - 0.2f) < 0.02f, "Seeded rolls match the table's chance and weights.");
+
+        // About as profitable as trading: one player trawling open water with a rod (about 300 casts an hour) and the
+        // nets out (360 hauls an hour), losing about a fifth of the time to sailing to port and selling.
+        float hour = 300 * FishingOdds.ExpectedValue(FishingGear.Rod, FishingWater.OpenOcean, FishingMotion.Moving) +
+                     360 * FishingOdds.ExpectedValue(FishingGear.Net, FishingWater.OpenOcean, FishingMotion.Moving);
+        float shallows = 300 * FishingOdds.ExpectedValue(FishingGear.Rod, FishingWater.Shallows, FishingMotion.Still) +
+                         360 * FishingOdds.ExpectedValue(FishingGear.Net, FishingWater.Shallows, FishingMotion.Still);
+        Console.WriteLine($"Fishing income per hour (one player, rod and nets, 80% of the time fishing): trawling open water {hour * 0.8f:0}, anchored in the shallows {shallows * 0.8f:0}.");
+        check(hour * 0.8f is > 350000 and < 450000, "Trawling open water with rod and nets earns about what trading does (400,000 gp an hour).");
+        check(shallows < hour && shallows * 0.8f > 250000, "Anchoring in the shallows earns less, but steadily.");
+
+        // Water.
+        check(FishingOdds.Water("ship_ocean1", 346, 520) == FishingWater.Shallows && !ShipLand.Contains(ShipLandData.Polygons, 346, 520),
+            "Water just off an island is shallows.");
+        (float X, float Y)? open = null;
+        for (int x = 20; x < 620 && open == null; x += 10) for (int y = 20; y < 620 && open == null; y += 10)
+            if (!ShipLand.Contains(ShipLandData.Polygons, x, y) && !FishingOdds.NearLand(ShipLandData.Polygons, x, y, FishingOdds.ShallowsDistance)) open = (x, y);
+        check(open is { } o && FishingOdds.Water("ship_ocean1", o.X, o.Y) == FishingWater.OpenOcean, "Water far from land is open ocean.");
+        check(FishingOdds.Water("ship_ocean2", 346, 520) == FishingWater.OpenOcean, "Untraced areas count as open ocean.");
+
+        // Casts.
+        var state = new FishingState(); var t = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var ship = new ShipState { ShipId = "fish-ship", ShipName = "fish-ship", DeckAreaResRef = "fish_deck", AreaResRef = "ship_ocean1", X = 200, Y = 330 };
+        check(state.TryCast("ann", ship.ShipId, t, 10, 10) && !state.TryCast("ann", ship.ShipId, t, 10, 10) && state.RodOut(ship),
+            "One cast at a time per player; the rod is out while casting.");
+        check(state.Finished(t + FishingState.CastTime - TimeSpan.FromSeconds(1)).Count == 0 && state.Finished(t + FishingState.CastTime) is [{ Player: "ann" }] &&
+              !state.RodOut(ship) && !state.IsCasting("ann"), "A cast lands after the cast time.");
+        state.TryCast("ann", ship.ShipId, t, 10, 10); state.TryCast("bob", ship.ShipId, t.AddSeconds(4), 12, 10);
+        check(!FishingState.Strayed(state.Casts.First(c => c.Player == "ann"), 12, 11) && FishingState.Strayed(state.Casts.First(c => c.Player == "ann"), 14, 10),
+            "Stepping more than 3 metres away loses the line.");
+        state.Cancel("ann");
+        check(state.RodOut(ship) && state.Finished(t + FishingState.CastTime).Count == 0 && state.Finished(t.AddSeconds(12)).Count == 1 && !state.RodOut(ship),
+            "The rod stays out while anyone on the ship is still casting.");
+
+        // Nets.
+        state.SetNets(ship, true, t);
+        check(state.NetsOut(ship) && state.NetHauls(t.AddSeconds(9)).Count == 0 && state.NetHauls(t.AddSeconds(10)).Count == 1 &&
+              state.NetHauls(t.AddSeconds(15)).Count == 0 && state.NetHauls(t.AddSeconds(45)).Count == 1, "Nets haul every 10 seconds; missed hauls do not stack.");
+        state.SetNets(ship, true, t.AddSeconds(46));
+        check(state.NetHauls(t.AddSeconds(50)).Count == 0, "Casting nets again while out changes nothing.");
+        state.SetNets(ship, false, t); check(!state.NetsOut(ship) && state.NetHauls(t.AddHours(1)).Count == 0, "Hauled-in nets catch nothing.");
+
+        // Motion.
+        state.UpdateMotion([ship]); check(state.Motion(ship) == FishingMotion.Still, "First sighting is still.");
+        ship.X += 1; state.UpdateMotion([ship]); check(state.Motion(ship) == FishingMotion.Moving, "A ship that moved is moving.");
+        state.UpdateMotion([ship]); check(state.Motion(ship) == FishingMotion.Still, "A ship that stopped is still.");
+
+        // Deck visuals.
+        var calls = new List<(string Tag, bool On)>();
+        var visuals = new FishingDeckVisuals((_, tag, on) => calls.Add((tag, on)));
+        bool rod = false, net = false;
+        visuals.Update([ship], _ => rod, _ => net);
+        check(calls.SequenceEqual([(FishingDeckVisuals.RodTag, false), (FishingDeckVisuals.NetTag, false)]), "Rod and net start hidden.");
+        rod = true; visuals.Update([ship], _ => rod, _ => net); visuals.Update([ship], _ => rod, _ => net);
+        check(calls.Count == 3 && calls[^1] == (FishingDeckVisuals.RodTag, true), "The rod shows while casting, sent once.");
+        net = true; rod = false; visuals.Update([ship], _ => rod, _ => net);
+        check(calls.Count == 5 && calls.Contains((FishingDeckVisuals.NetTag, true)) && calls[^1] == (FishingDeckVisuals.NetTag, true) &&
+              calls[^2] == (FishingDeckVisuals.RodTag, false), "The rod hides when the cast ends; the net shows while out.");
+        net = false; visuals.Update([ship], _ => rod, _ => net);
+        check(calls[^1] == (FishingDeckVisuals.NetTag, false) && calls.Count == 6, "The net hides when hauled in.");
+
+        // Markets.
+        var options = new MaritimeOptions();
+        check(options.Markets.All(m => FishingOdds.Species.All(f => m.Goods.TryGetValue(f.Id, out var g) && g.BasePrice == f.Price)),
+            "Every port buys every fish at the same base price.");
+        var market = new MaritimeEconomyState { Markets = options.Markets.ToDictionary(m => m.PortId, MaritimeMarketEngine.Copy) };
+        var vessel = new VesselEconomics { ShipId = "fisher" };
+        MaritimeMarketEngine.AddCargo(vessel, FishingOdds.GlimmerEel.Id, 10);
+        int before = MaritimeMarketEngine.Prices(market.Markets["southport"].Goods[FishingOdds.GlimmerEel.Id]).Sell;
+        int paid = MaritimeMarketEngine.PortTrade(market, vessel, 50, "southport", FishingOdds.GlimmerEel.Id, 10, false, 0, DateTime.UtcNow);
+        check(paid > 10 * (FishingOdds.GlimmerEel.Price - 60) && MaritimeMarketEngine.Cargo(vessel, FishingOdds.GlimmerEel.Id) == 0 &&
+              MaritimeMarketEngine.Prices(market.Markets["southport"].Goods[FishingOdds.GlimmerEel.Id]).Sell == before - 10,
+            "Selling fish pays about their price; each one sold lowers it 1 gp.");
+        var old = new MaritimeEconomyState { Markets = new() { ["southport"] = new MaritimeMarket { PortId = "southport", IslandId = "southport",
+            Goods = new() { ["grain"] = MaritimeMarketEngine.Copy(options.Markets[0].Goods["grain"]) } } } };
+        old.Markets["southport"].Goods["grain"].Stock = 777;
+        MaritimeMarketEngine.ApplySettings(old, options.Markets);
+        check(old.Markets["southport"].Goods["grain"].Stock == 777 && FishingOdds.Species.All(f => old.Markets["southport"].Goods.ContainsKey(f.Id)),
+            "A save from before fishing gains the fish and keeps its grain stock.");
+        check(FishingService.FishName(FishingOdds.DragonscaleMarlin) == "Dragonscale Marlin", "Fish show by name.");
+
+        // Treasure map fishing spots add their bonus inside the radius.
+        var maps = new TreasureMapLedger();
+        TreasureMapRules.TryParse(key => key switch { "TMAP_ID" => "reef", "TMAP_AREA" => "ship_ocean1", "TMAP_X" => "200", "TMAP_Y" => "330",
+            "TMAP_KIND" => "fishing", "TMAP_BONUS" => "15", _ => null }, out var reef, out _);
+        maps.Learn("ann", reef!);
+        var spot = new ShipState { ShipId = "spot", ShipName = "spot", DeckAreaResRef = "d", AreaResRef = "ship_ocean1", X = 204, Y = 330 };
+        check(maps.FishingBonus(spot, ["ann"]) == 15 && maps.FishingBonus(spot, ["bob"]) == 0, "A known fishing spot adds its bonus; unknown, none.");
+        spot.X = 220; check(maps.FishingBonus(spot, ["ann"]) == 0, "Outside the spot's radius, no bonus.");
+    }
+}

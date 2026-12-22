@@ -96,9 +96,22 @@ public sealed class MaritimeOptions
         static MarketCommodity Good(string id, int price, int floor, int ceiling) => new()
         { Id = id, BasePrice = price, Floor = floor, Ceiling = ceiling, Spread = 10, Stock = 1500, TargetStock = 1500, MaximumStock = 3000,
             UnitsPerPriceStep = 30, PeriodSupply = 20, RecoveryPercent = 50 };
-        static MaritimeMarket Port(string id, string island, MarketCommodity grain, MarketCommodity timber) => new()
-        { PortId = id, IslandId = island, Treasury = 2000000, TargetTreasury = 2000000, MaximumTreasury = 10000000, TreasuryPerPeriod = 60000,
-            Goods = new() { ["grain"] = grain, ["timber"] = timber } };
+        // Fish: caught at sea (Fishing/FishingOdds.cs), sold here; the same price at every port, so buying them is never a
+        // trade route. Each fish sold lowers the price 1 gp, recovering half the gap every adjustment period. Spread 40 keeps
+        // the full-hold arbitrage rule (spread above 60 / (2 x units per step)).
+        static MarketCommodity Fish(FishSpecies fish) => new()
+        { Id = fish.Id, BasePrice = fish.Price, Floor = fish.Price / 2, Ceiling = fish.Price * 13 / 10, Spread = 40, Stock = 300, TargetStock = 300,
+            MaximumStock = 1300, UnitsPerPriceStep = 1, PeriodSupply = 10, RecoveryPercent = 50 };
+        // static MaritimeMarket Port(string id, string island, MarketCommodity grain, MarketCommodity timber) => new()
+        // { PortId = id, IslandId = island, Treasury = 2000000, TargetTreasury = 2000000, MaximumTreasury = 10000000, TreasuryPerPeriod = 60000,
+        //     Goods = new() { ["grain"] = grain, ["timber"] = timber } };
+        static MaritimeMarket Port(string id, string island, MarketCommodity grain, MarketCommodity timber)
+        {
+            var market = new MaritimeMarket { PortId = id, IslandId = island, Treasury = 2000000, TargetTreasury = 2000000, MaximumTreasury = 10000000,
+                TreasuryPerPeriod = 60000, Goods = new() { ["grain"] = grain, ["timber"] = timber } };
+            foreach (var fish in FishingOdds.Species) market.Goods[fish.Id] = Fish(fish);
+            return market;
+        }
         return [Port("southport", "southport", Good("grain", 90, 30, 250), Good("timber", 260, 100, 400)),
             Port("driftwood", "driftwood_isle", Good("grain", 250, 100, 400), Good("timber", 100, 30, 250))];
     }

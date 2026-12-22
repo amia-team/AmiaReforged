@@ -28,6 +28,7 @@ public partial class SailingNuiService : IDisposable
     private readonly HostileBoardingService? _hostileBoarding;
     private readonly NuiBind<bool> _hostileEnabled = new("sailing_hostile_enabled");
     private readonly NuiBind<string> _hostileReason = new("sailing_hostile_reason");
+    private readonly NuiBind<string> _netsLabel = new("sailing_nets_label");
     private readonly NauticalChartWindowCache _charts = new();
     private readonly Dictionary<string, ShipState> _chartShips = new();
     private readonly Dictionary<string, float> _chartSizes = new();
@@ -131,6 +132,7 @@ public partial class SailingNuiService : IDisposable
 
     private readonly ChartMarkerService _chartMarkerService;
     private readonly TreasureMapService _treasureMaps;
+    private readonly FishingService _fishing;
 
     private readonly ShipVisibilityService
     _shipVisibilityService;
@@ -158,8 +160,9 @@ public partial class SailingNuiService : IDisposable
     //HelmService helmService,
     ShipNavigationService shipNavigationService, IslandService islands,
     ShipRoutePlannerService chartPlanner, PhysicalShipService chartPhysical, TreasureMapService treasureMaps,
-    HostileBoardingService? hostileBoarding = null)
+    FishingService fishing, HostileBoardingService? hostileBoarding = null)
     {
+        _fishing = fishing;
         _treasureMaps = treasureMaps;
         _registry = registry;
         _chartPlanner = chartPlanner;
@@ -394,6 +397,9 @@ public partial class SailingNuiService : IDisposable
         // The hostile boarding reason is now the button's tooltip instead of a line of text below it.
         details.Children.Add(new NuiButton("HOSTILE BOARD") { Id = "hostile_board_button", Enabled = _hostileEnabled, Height = 32,
             Width = NauticalChartGeometry.SidebarContentWidth, Margin = 0, Padding = 2, Tooltip = _hostileReason });
+        // Fishing nets, above LEAVE HELM for now.
+        details.Children.Add(new NuiButton(_netsLabel) { Id = "nets_button", Height = 32, Width = NauticalChartGeometry.SidebarContentWidth,
+            Margin = 0, Padding = 2, Tooltip = "Nets haul every 10 seconds into the cargo hold, best when trawling open water. They come in when the ship docks or the hold is full." });
         details.Children.Add(Controls(("LEAVE HELM", "leave_button")));
         foreach (var heading in details.Children.OfType<NuiLabel>())
         { heading.Width = NauticalChartGeometry.SidebarContentWidth; heading.Margin = 0; heading.Padding = 2; }
@@ -638,6 +644,7 @@ public partial class SailingNuiService : IDisposable
         token.SetBindValue(
             _hullBind,
             $"Hull Integrity: {ship.Hull}/{ship.MaximumHull}");
+        token.SetBindValue(_netsLabel, _fishing.NetsOut(ship) ? "HAUL IN NETS" : "CAST NETS");
 
         // -----------------------------------------------------------------
         // Weapon

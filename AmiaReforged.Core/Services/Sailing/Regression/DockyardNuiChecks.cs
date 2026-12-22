@@ -1268,9 +1268,13 @@ static class NauticalChartChecks
             //     "trade_button", "port_market_button", "attack_button", "hail_contact_button", "board_button", "accept_board_button", "reject_board_button",
             //     "weapon_ballista_button", "weapon_catapult_button", "repair_button",
             //     "leave_button", "hostile_board_button", "chart_confirm", "chart_cancel" };
+            // var expected = new[] { "sailing_chart_toggle", "left_button", "ahead_button", "right_button", "astern_button", "stop_button", "dock_button",
+            //     "hail_contact_button", "chart_confirm", "chart_cancel", "trade_button", "port_market_button",
+            //     "board_button", "accept_board_button", "reject_board_button", "hostile_board_button", "leave_button" };
+            // NETS sits above LEAVE HELM for now.
             var expected = new[] { "sailing_chart_toggle", "left_button", "ahead_button", "right_button", "astern_button", "stop_button", "dock_button",
                 "hail_contact_button", "chart_confirm", "chart_cancel", "trade_button", "port_market_button",
-                "board_button", "accept_board_button", "reject_board_button", "hostile_board_button", "leave_button" };
+                "board_button", "accept_board_button", "reject_board_button", "hostile_board_button", "nets_button", "leave_button" };
             check(buttons.SequenceEqual(expected), "Helm buttons appear top to bottom in the agreed order.");
             var hail = NauticalChartRecoveryChecks.Elements(side).OfType<NuiButton>().Single(b => b.Id == "hail_contact_button");
             static string SourceFile([System.Runtime.CompilerServices.CallerFilePath] string path = "") => path;

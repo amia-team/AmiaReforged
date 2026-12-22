@@ -254,6 +254,9 @@ public sealed class TreasureMapService : IDisposable
         return _ledger.Marks(Aboard(ship).Select(a => a.Character).Append(own), own, ship.AreaResRef);
     }
 
+    /// <summary>Fishing bonus from known treasure map fishing spots the ship is inside (used by FishingService).</summary>
+    public int FishingBonus(ShipState ship) => _ledger.FishingBonus(ship, Aboard(ship).Select(a => a.Character).ToArray());
+
     /// <summary>Learned dock maps this ship can put players ashore at right now (stopped, a knower aboard).</summary>
     public IReadOnlyList<IslandLocation> Docks(ShipState ship) =>
         _ledger.Docks(ship, Aboard(ship).Select(a => a.Character).ToArray(), Landing);
