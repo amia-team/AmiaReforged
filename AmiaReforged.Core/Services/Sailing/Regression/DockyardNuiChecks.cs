@@ -1272,9 +1272,12 @@ static class NauticalChartChecks
             //     "hail_contact_button", "chart_confirm", "chart_cancel", "trade_button", "port_market_button",
             //     "board_button", "accept_board_button", "reject_board_button", "hostile_board_button", "leave_button" };
             // NETS sits above LEAVE HELM for now.
+            // var expected = new[] { "sailing_chart_toggle", "left_button", "ahead_button", "right_button", "astern_button", "stop_button", "dock_button",
+            //     "hail_contact_button", "chart_confirm", "chart_cancel", "trade_button", "port_market_button",
+            //     "board_button", "accept_board_button", "reject_board_button", "hostile_board_button", "nets_button", "leave_button" };
+            // Boarding buttons are off for now (no area transitions while sailing).
             var expected = new[] { "sailing_chart_toggle", "left_button", "ahead_button", "right_button", "astern_button", "stop_button", "dock_button",
-                "hail_contact_button", "chart_confirm", "chart_cancel", "trade_button", "port_market_button",
-                "board_button", "accept_board_button", "reject_board_button", "hostile_board_button", "nets_button", "leave_button" };
+                "hail_contact_button", "chart_confirm", "chart_cancel", "trade_button", "port_market_button", "nets_button", "leave_button" };
             check(buttons.SequenceEqual(expected), "Helm buttons appear top to bottom in the agreed order.");
             var hail = NauticalChartRecoveryChecks.Elements(side).OfType<NuiButton>().Single(b => b.Id == "hail_contact_button");
             static string SourceFile([System.Runtime.CompilerServices.CallerFilePath] string path = "") => path;
@@ -1285,9 +1288,11 @@ static class NauticalChartChecks
                 "One HAIL button hails the selected target, or the nearest horizon contact when nothing is selected.");
             check(buttons.Order().SequenceEqual(expected.Order()) && side.Children.OfType<NuiLabel>().All(l => l.Height >= 28),
                 "Every existing Sailing command remains present, with readable labels and unchanged event identities.");
-            var hostileButton = NauticalChartRecoveryChecks.Elements(side).OfType<NuiButton>().Single(b => b.Id == "hostile_board_button");
-            check(hostileButton.Enabled is NuiBind<bool> { Key: "sailing_hostile_enabled" },
-                "The distinct HOSTILE BOARD action has its own live eligibility binding while consensual BOARD remains present.");
+            // var hostileButton = NauticalChartRecoveryChecks.Elements(side).OfType<NuiButton>().Single(b => b.Id == "hostile_board_button");
+            // check(hostileButton.Enabled is NuiBind<bool> { Key: "sailing_hostile_enabled" },
+            //     "The distinct HOSTILE BOARD action has its own live eligibility binding while consensual BOARD remains present.");
+            check(!buttons.Any(b => b is "hostile_board_button" or "board_button" or "accept_board_button" or "reject_board_button"),
+                "No BOARD, ACCEPT, REJECT or HOSTILE BOARD on the helm while boarding is off.");
             var list = side.Children.OfType<NuiList>().Single();
             check(list.RowTemplate[1].Element.Id == "sailing_target_select" && ((NuiBind<int>)list.RowCount).Key == "sailing_target_count",
                 "Sailing target selection remains its own row binding and does not use the Combat window's selection.");

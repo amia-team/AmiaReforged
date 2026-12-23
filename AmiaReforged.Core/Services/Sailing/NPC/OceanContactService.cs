@@ -12,10 +12,12 @@ public sealed class OceanContactService
     public const float AttackRange = 10.0f;
     public const float BoardRange = 5.0f;
 
-    // TEMPORARILY OFF: set to true to bring pirate encounters back. While off, the
+    // Set to false to switch pirate encounters off. While off, the
     // configured pirate contact is not added and saved pirate ships are not restored;
     // their save files are left untouched. See SAILING_RULES.md.
-    public static readonly bool PirateEncountersEnabled = false;
+    // public static readonly bool PirateEncountersEnabled = false;
+    // Back on: pirates chase players and raid their decks (DeckRaidService).
+    public static readonly bool PirateEncountersEnabled = true;
 
     private readonly List<OceanContact> contacts =
         PirateEncountersEnabled ? [CreateBlackFang()] : [];

@@ -19,6 +19,7 @@ public sealed class ShipPortService : IDisposable
     private readonly ShipAccessService? access;
     private readonly SailingAreaService sailingAreas;
     private readonly TreasureMapService? treasureMaps;
+    private readonly DeckRaidService? raids;
     // Ports for going ashore: the fixed islands plus learned dock maps this ship can use right now (stopped, a knower aboard).
     // private IEnumerable<IslandLocation> LandingPorts(ShipState ship) =>
     //     treasureMaps == null ? islands.GetIslands() : islands.GetIslands().Concat(treasureMaps.Docks(ship));
@@ -27,9 +28,10 @@ public sealed class ShipPortService : IDisposable
     public ShipPortService(ShipRegistryService registry, PhysicalShipService physical,
         ShipStorageService storage, IslandService islands, ShipNavigationService navigation,
         ShipBoardingService boarding, ShipStatePersistenceService persistence, SailingAreaService sailingAreas, ShipAccessService? access = null,
-        TreasureMapService? treasureMaps = null)
+        TreasureMapService? treasureMaps = null, DeckRaidService? raids = null)
     {
         this.treasureMaps = treasureMaps;
+        this.raids = raids;
         this.registry = registry; this.physical = physical; this.storage = storage; this.islands = islands;
         this.navigation = navigation; this.boarding = boarding; this.persistence = persistence; this.access = access;
         this.sailingAreas = sailingAreas;
@@ -69,6 +71,7 @@ public sealed class ShipPortService : IDisposable
             if (player.IsValid) player.SendServerMessage("You are no longer aboard this ship, or a transfer is already in progress.");
             return false;
         }
+        if (raids?.IsRaided(ship) == true) { player.SendServerMessage(DeckRaidService.DockRefusal); return false; }
         // ShipLandfall? landfall = capturedLandfall ?? ShipDisembarkRules.Resolve(ship, islands.GetIslands(), sailingAreas.ContainsArea);
         ShipLandfall? landfall = capturedLandfall ?? ShipDisembarkRules.Resolve(ship, LandingPorts(ship), sailingAreas.ContainsArea);
         if (landfall == null)
@@ -168,6 +171,7 @@ public sealed class ShipPortService : IDisposable
             registry.IsCurrent(ship) && ship.IsActiveWorld && !ship.IsDisabled && !ship.IsEconomyBusy,
             ship.HelmsmanPCKey == player.PlayerName, physical.IsPlayerPresent(ship.ShipName, player),
             nearPort, hasShipyard, landingReady, island?.Name);
+        if (refusal == null && raids?.IsRaided(ship) == true) refusal = DeckRaidService.DockRefusal;
         if (refusal != null) { refused?.Invoke(refusal); return false; }
         if (island == null || landing == null) return false; // Unreachable: DockRefusal covered both.
         Location destination = Location.Create(landing, new System.Numerics.Vector3(island.LandingX, island.LandingY, island.LandingZ), 0);

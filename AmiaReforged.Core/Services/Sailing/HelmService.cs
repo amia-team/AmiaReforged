@@ -114,9 +114,11 @@ public class HelmService : IDisposable
         ShipSpellEffectStateService shipSpellEffectStateService,
         ShipStorageService shipStorageService,
         SailingAreaService sailingAreaService, ShipPartyTransitionService partyTravel, TreasureMapService treasureMaps,
-        FishingService fishing, HostileBoardingService? hostileBoarding = null)
+        FishingService fishing, DeckRaidService raids, SeaCreatureService seaCreatures, HostileBoardingService? hostileBoarding = null)
     {
         _fishing = fishing;
+        _raids = raids;
+        _seaCreatures = seaCreatures;
         _treasureMaps = treasureMaps;
         _treasureMaps.DockRegistered += RefreshWorldInteractions; // A newly read dock map hooks up its shipyard.
         _registry = registry;
@@ -1831,6 +1833,8 @@ public class HelmService : IDisposable
     private readonly ShipWakeService _wake = new();
     private readonly TreasureMapService _treasureMaps;
     private readonly FishingService _fishing;
+    private readonly DeckRaidService _raids;
+    private readonly SeaCreatureService _seaCreatures;
 
     public async Task NavigateAllShips()
     {
@@ -1879,6 +1883,8 @@ public class HelmService : IDisposable
                     catch (Exception ex) { Log.Error(ex, "Chart refresh failed for {0}.", name); }
         try { _treasureMaps.Tick(fleet); } catch (Exception ex) { Log.Error(ex, "Treasure map arrival check failed."); }
         try { _fishing.Tick(fleet); } catch (Exception ex) { Log.Error(ex, "Fishing tick failed."); }
+        try { _seaCreatures.Tick(fleet); } catch (Exception ex) { Log.Error(ex, "Sea creature check failed."); }
+        try { _raids.Tick(fleet); } catch (Exception ex) { Log.Error(ex, "Deck raid tick failed."); }
         await _pirateAiService.UpdatePirates(fleet);
         await NwTask.SwitchToMainThread();
         foreach (ShipState pirate in fleet.Where(s => s.ShipType == ShipType.Pirate && s.IsActiveWorld))

@@ -64,6 +64,8 @@ static class Regression
         ShipDeedChecks.Run(Check);
         TreasureMapChecks.Run(Check);
         FishingChecks.Run(Check);
+        await DeckRaidChecks.Run(Check);
+        await PirateRespawnChecks.Run(Check);
         await OverlayChecks.Run(Check);
         ShipState large = Ship("large", hull: 140);
         Check(large.ApplyHullDamage(10) == 10 && large.Hull == 130, "Damage must not truncate a 140-hull ship.");
@@ -229,9 +231,13 @@ static class Regression
         Check(MathF.Abs(shortened - 0.8f) < 0.001f && movement.TryMove(fractional, shortened) && navigation.IsDestinationReached(fractional),
             "Gust-assisted navigation shortens its last step instead of oscillating across a fractional target.");
         OceanContactService contactBook = new(); contactBook.RegisterContact(new() { Id = "registered", Name = "Registered", Type = EncounterType.Pirate, AreaResRef = "ship_ocean1" });
-        OceanContact[] contactSnapshot = contactBook.GetContacts("ship_ocean1").ToArray();
+        // OceanContact[] contactSnapshot = contactBook.GetContacts("ship_ocean1").ToArray();
+        // contactBook.RemoveContact(contactSnapshot[0]);
+        // Check(contactSnapshot.Length == 1 && !contactBook.GetContacts("ship_ocean1").Any(), "Contact removal cannot invalidate an existing enumeration snapshot.");
+        // Pirates are back on, so Black Fang is in the book too; only the registered contact is counted.
+        OceanContact[] contactSnapshot = contactBook.GetContacts("ship_ocean1").Where(c => c.Id == "registered").ToArray();
         contactBook.RemoveContact(contactSnapshot[0]);
-        Check(contactSnapshot.Length == 1 && !contactBook.GetContacts("ship_ocean1").Any(), "Contact removal cannot invalidate an existing enumeration snapshot.");
+        Check(contactSnapshot.Length == 1 && !contactBook.GetContacts("ship_ocean1").Any(c => c.Id == "registered"), "Contact removal cannot invalidate an existing enumeration snapshot.");
         ShipDefinition abstractPirate = new("abstract", "brig", "", "", "", "", "", "ship_ocean1", 10, 10, 0, Heading.East, ShipType.Pirate, 100);
         abstractPirate.Validate();
         bool missingPlayerMappings = false;

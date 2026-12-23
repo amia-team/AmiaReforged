@@ -663,3 +663,124 @@ static class FishingChecks
         spot.X = 220; check(maps.FishingBonus(spot, ["ann"]) == 0, "Outside the spot's radius, no bonus.");
     }
 }
+
+/// <summary>Pirates back on, raids on the player's own deck (pirates and sea creatures), player boarding off.</summary>
+static class DeckRaidChecks
+{
+    public static async Task Run(Action<bool, string> check)
+    {
+        // Switches.
+        check(OceanContactService.PirateEncountersEnabled, "Pirate encounters are on.");
+        check(!HostileBoardingService.PlayerBoardingEnabled && !ShipBoardingService.ShipToShipBoardingEnabled,
+            "Players cannot board enemy ships or other player ships (no area transitions while sailing).");
+        var shipToShip = new ShipBoardingService(new ShipRegistryService(), null!, new ShipEncounterService());
+        var asker = new ShipState { ShipId = "a", ShipName = "a", DeckAreaResRef = "d", AreaResRef = "ship_ocean1", ShipType = ShipType.Player };
+        var helm = new ShipState { ShipId = "b", ShipName = "b", DeckAreaResRef = "d2", AreaResRef = "ship_ocean1", ShipType = ShipType.Player, HelmsmanPCKey = "bob" };
+        check(!shipToShip.TryRequestBoarding(asker, helm, "ann", out var none) && none == null &&
+              await shipToShip.TryAcceptBoardingAsync("bob") == null, "Ship-to-ship boarding requests are refused.");
+
+        // Black Fang waits in open water with traced land solid.
+        var fang = OceanContactService.CreateBlackFang();
+        var land = new ShipObstacleService();
+        check(land.CanMoveTo(fang.AreaResRef, fang.X, fang.Y) && FishingOdds.Water(fang.AreaResRef, fang.X, fang.Y) == FishingWater.OpenOcean,
+            "Black Fang's spot is open ocean, clear of the traced land.");
+
+        // The raid book.
+        var book = new DeckRaidBook(); var now = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+        var raid = book.Start("ship", DeckRaidKind.Pirate, "fang", 3, now)!;
+        check(raid != null && book.IsRaided("ship") && book.IsRaiding("fang") && !book.CanStart("ship", now) &&
+              book.Start("ship", DeckRaidKind.Creature, null, 2, now) == null, "One raid per ship at a time.");
+        check(DeckRaidBook.Evaluate(raid!, 0, false, now) == DeckRaidOutcome.None, "Nothing is decided before the raiders arrive.");
+        check(raid!.SpawnAt == now + DeckRaidBook.ArrivalDelay, "A warning first, then the raiders arrive.");
+        book.MarkSpawned(raid, now);
+        check(DeckRaidBook.Evaluate(raid, 3, true, now + TimeSpan.FromMinutes(1)) == DeckRaidOutcome.None, "A fight in progress goes on.");
+        check(DeckRaidBook.Evaluate(raid, 2, false, now + TimeSpan.FromMinutes(5.9)) == DeckRaidOutcome.None &&
+              DeckRaidBook.Evaluate(raid, 2, false, now + TimeSpan.FromMinutes(6)) == DeckRaidOutcome.Abandoned,
+            "Five minutes with no player on the deck abandons it to the raiders (timed from the last player seen).");
+        check(DeckRaidBook.Evaluate(raid, 0, false, now + TimeSpan.FromMinutes(6)) == DeckRaidOutcome.Defeated, "Every raider down beats the raid.");
+        book.Finish(raid, DeckRaidOutcome.Defeated, now);
+        check(!book.IsRaided("ship") && !book.IsRaiding("fang") && !book.CanStart("ship", now + DeckRaidBook.Cooldown - TimeSpan.FromSeconds(1)) &&
+              book.CanStart("ship", now + DeckRaidBook.Cooldown), "A raid ends with a cooldown on that ship.");
+        check(book.TakePirateOutcome("fang") == DeckRaidOutcome.Defeated && book.TakePirateOutcome("fang") == DeckRaidOutcome.None,
+            "The pirate learns how its raid ended, once.");
+        var random = new Random(3); var counts = Enumerable.Range(0, 300).Select(_ => DeckRaidBook.RollRaiders(random)).ToHashSet();
+        check(counts.SetEquals([2, 3, 4]), "Raids bring 2 to 4 raiders.");
+        var loot = DeckRaidBook.Loot([new MerchantCargo { ItemId = "grain", Quantity = 31 }, new MerchantCargo { ItemId = "glimmer_eel", Quantity = 1 },
+            new MerchantCargo { ItemId = "timber", Quantity = 10 }]);
+        check(loot.SequenceEqual([("grain", 15), ("timber", 5)]), "Pirates take half of each good, rounded down.");
+        check(DeckRaidService.PirateRaiders.Length > 0 && DeckRaidService.SeaCreatureRaiders.Length > 0 &&
+              DeckRaidService.PirateRaiders.Concat(DeckRaidService.SeaCreatureRaiders).All(r => r.Length is > 0 and <= 16),
+            "Raider blueprints are valid resrefs.");
+
+        // Sea creature odds.
+        check(SeaCreatureOdds.ChancePerSecond(FishingWater.Shallows, true) == 0, "No creature raids in the shallows for now.");
+        check(Math.Abs(SeaCreatureOdds.ChancePerSecond(FishingWater.OpenOcean, false) * 1200 - 1) < 1e-9 &&
+              Math.Abs(SeaCreatureOdds.ChancePerSecond(FishingWater.OpenOcean, true) / SeaCreatureOdds.ChancePerSecond(FishingWater.OpenOcean, false) - 2) < 1e-9,
+            "Open ocean: one raid per 20 minutes on average, twice as often while fishing.");
+        var sea = new ShipState { ShipId = "s", ShipName = "s", DeckAreaResRef = "d", AreaResRef = "ship_ocean1", ShipType = ShipType.Player, Hull = 100, MaximumHull = 100 };
+        check(SeaCreatureService.Eligible(sea, true, false) && !SeaCreatureService.Eligible(sea, false, false) && !SeaCreatureService.Eligible(sea, true, true),
+            "Creatures only come for a ship at sea with someone aboard, never at a port.");
+        sea.IsDocking = true; check(!SeaCreatureService.Eligible(sea, true, false), "Never while docking.");
+        sea.IsDocking = false; sea.ShipType = ShipType.Pirate; check(!SeaCreatureService.Eligible(sea, true, false), "Only player ships.");
+
+        // Pirate pursuit sails around an island, then holds during its raid and flees afterwards.
+        var areas = new SailingAreaService(); var navigation = new ShipNavigationService(land, areas);
+        var pirate = new ShipState { ShipId = "fang", ShipName = "Black Fang", DeckAreaResRef = "pirate_brig_d", AreaResRef = "ship_ocean1",
+            X = 300, Y = 263.6f, ShipType = ShipType.Pirate, Hull = 100, MaximumHull = 100, WeaponResRef = "ship_catapult" };
+        var prey = new ShipState { ShipId = "prey", ShipName = "prey", DeckAreaResRef = "prey_d", AreaResRef = "ship_ocean1",
+            X = 360, Y = 263.6f, ShipType = ShipType.Player, HelmsmanPCKey = "captain", Hull = 100, MaximumHull = 100 };
+        var registry = new ShipRegistryService(); registry.Register(pirate); registry.Register(prey);
+        var combat = new ShipCombatService(registry, new ShipEncounterService(), new ShipStatePersistenceService(null!), null!);
+        var raids = new DeckRaidService(null!, registry, null!);
+        var ai = new PirateAiService(navigation, combat, null, raids, new ShipRoutePlannerService(areas), land);
+        bool blockedStraight = !land.IsSegmentClear("ship_ocean1", pirate.X, pirate.Y, prey.X, prey.Y);
+        await ai.UpdatePirates([pirate, prey]);
+        var chase = navigation.GetRoute(pirate);
+        bool clear = chase is { IsChartCourse: true } && chase.Waypoints.Count >= 2;
+        float x = pirate.X, y = pirate.Y;
+        foreach (var w in chase?.Waypoints ?? []) { clear &= land.IsSegmentClear("ship_ocean1", x, y, w.X, w.Y); x = w.X; y = w.Y; }
+        check(blockedStraight && clear && ai.GetState(pirate) == PirateCombatState.Pursue && ai.GetTarget(pirate) == prey,
+            "A pirate chasing a ship behind an island plans a chart course around the traced coast.");
+        var held = raids.Book.Start(prey.ShipId, DeckRaidKind.Pirate, pirate.ShipId, 2, DateTime.UtcNow)!;
+        await ai.UpdatePirates([pirate, prey]);
+        check(ai.GetState(pirate) == PirateCombatState.Boarding && !navigation.IsNavigating(pirate) && !pirate.Underway,
+            "The pirate holds still while its raiders are on the deck.");
+        raids.Book.Finish(held, DeckRaidOutcome.Defeated, DateTime.UtcNow);
+        await ai.UpdatePirates([pirate, prey]);
+        var away = navigation.GetRoute(pirate)?.Waypoints.LastOrDefault();
+        check(ai.GetState(pirate) == PirateCombatState.Flee && ai.GetTarget(pirate) == null && away != null &&
+              MathF.Sqrt(MathF.Pow(away.X - prey.X, 2) + MathF.Pow(away.Y - prey.Y, 2)) > MathF.Sqrt(MathF.Pow(pirate.X - prey.X, 2) + MathF.Pow(pirate.Y - prey.Y, 2)),
+            "After a raid the pirate flees away from its victim.");
+        pirate.Hull = 0;
+        await ai.UpdatePirates([pirate, prey]);
+        check(ai.GetState(pirate) == PirateCombatState.Disengage && !navigation.IsNavigating(pirate),
+            "A fleeing pirate can still be sunk: once disabled it stops.");
+    }
+}
+
+/// <summary>Sunk pirates come back after a while, repaired, at home, never on top of a player.</summary>
+static class PirateRespawnChecks
+{
+    public static async Task Run(Action<bool, string> check)
+    {
+        var now = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+        check(!PirateAiService.RespawnDue(now, now + PirateAiService.RespawnAfter - TimeSpan.FromSeconds(1)) &&
+              PirateAiService.RespawnDue(now, now + PirateAiService.RespawnAfter), "A sunk pirate respawns after the timer, not before.");
+        var near = new ShipState { ShipId = "p", ShipName = "p", DeckAreaResRef = "d", AreaResRef = "ship_ocean1", ShipType = ShipType.Player, X = 330, Y = 320 };
+        check(!PirateAiService.HomeClear(320, 320, "ship_ocean1", [near]), "It waits while a player ship is near its home spot.");
+        near.X = 400; check(PirateAiService.HomeClear(320, 320, "ship_ocean1", [near]), "Home clear: it may come back.");
+        near.X = 330; near.IsStored = true; check(PirateAiService.HomeClear(320, 320, "ship_ocean1", [near]), "Stored ships do not block it.");
+
+        var land = new ShipObstacleService(); var areas = new SailingAreaService(); var navigation = new ShipNavigationService(land, areas);
+        var fang = OceanContactShipFactory.Create(OceanContactService.CreateBlackFang())!;
+        var registry = new ShipRegistryService(); registry.Register(fang);
+        var combat = new ShipCombatService(registry, new ShipEncounterService(), new ShipStatePersistenceService(null!), null!);
+        var ai = new PirateAiService(navigation, combat, null, new DeckRaidService(null!, registry, null!), new ShipRoutePlannerService(areas), land);
+        fang.X = 250; fang.Y = 300; fang.Hull = 0;
+        await ai.UpdatePirates([fang]);
+        check(ai.SunkAt(fang) != null && fang.IsDisabled && ai.Home(fang) == (320f, 320f) && ai.GetState(fang) != PirateCombatState.Pursue,
+            "A sunk pirate starts its respawn timer and stays put; Black Fang's home is its contact spot.");
+        await ai.UpdatePirates([fang]);
+        check(fang.IsDisabled && fang.X == 250, "Before the timer runs out it stays sunk where it went down.");
+    }
+}

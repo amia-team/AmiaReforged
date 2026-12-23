@@ -429,9 +429,11 @@ public sealed class ShipCombatNuiService : IDisposable
         // Window
         // -------------------------------------------------------------
 
-        column.Children.Add(new NuiRow { Children = [Button("ATTACK", "btn_combat_attack"), Button("BOARD", "btn_combat_board")] });
-        column.Children.Add(new NuiButton("HOSTILE BOARD") { Id = "btn_combat_hostile_board", Enabled = _hostileEnabled, Height = 35 });
-        column.Children.Add(InfoLabel(_hostileReason, 44));
+        // column.Children.Add(new NuiRow { Children = [Button("ATTACK", "btn_combat_attack"), Button("BOARD", "btn_combat_board")] });
+        // column.Children.Add(new NuiButton("HOSTILE BOARD") { Id = "btn_combat_hostile_board", Enabled = _hostileEnabled, Height = 35 });
+        // column.Children.Add(InfoLabel(_hostileReason, 44));
+        // BOARD and HOSTILE BOARD are off for now (no area transitions while sailing); ATTACK stays.
+        column.Children.Add(new NuiRow { Children = [Button("ATTACK", "btn_combat_attack")] });
 
         NuiWindow window =
             new(

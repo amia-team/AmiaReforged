@@ -391,12 +391,14 @@ public partial class SailingNuiService : IDisposable
         foreach (var button in courseControls.Children.OfType<NuiButton>()) { button.Enabled = _coursePreviewEnabled; button.Tooltip = _coursePreviewBind; }
         details.Children.Add(courseControls);
         details.Children.Add(Controls(("TRADE", "trade_button"), ("PORT MARKET", "port_market_button")));
-        details.Children.Add(SectionHeader("BOARDING"));
-        details.Children.Add(InfoLabel(_boardingBind));
-        details.Children.Add(Controls(("BOARD", "board_button"), ("ACCEPT", "accept_board_button"), ("REJECT", "reject_board_button")));
-        // The hostile boarding reason is now the button's tooltip instead of a line of text below it.
-        details.Children.Add(new NuiButton("HOSTILE BOARD") { Id = "hostile_board_button", Enabled = _hostileEnabled, Height = 32,
-            Width = NauticalChartGeometry.SidebarContentWidth, Margin = 0, Padding = 2, Tooltip = _hostileReason });
+        // OFF for now: ship-to-ship and hostile boarding move players between areas (ShipBoardingService.ShipToShipBoardingEnabled,
+        // HostileBoardingService.PlayerBoardingEnabled). Raiders come to the player's own deck instead.
+        // details.Children.Add(SectionHeader("BOARDING"));
+        // details.Children.Add(InfoLabel(_boardingBind));
+        // details.Children.Add(Controls(("BOARD", "board_button"), ("ACCEPT", "accept_board_button"), ("REJECT", "reject_board_button")));
+        // // The hostile boarding reason is now the button's tooltip instead of a line of text below it.
+        // details.Children.Add(new NuiButton("HOSTILE BOARD") { Id = "hostile_board_button", Enabled = _hostileEnabled, Height = 32,
+        //     Width = NauticalChartGeometry.SidebarContentWidth, Margin = 0, Padding = 2, Tooltip = _hostileReason });
         // Fishing nets, above LEAVE HELM for now.
         details.Children.Add(new NuiButton(_netsLabel) { Id = "nets_button", Height = 32, Width = NauticalChartGeometry.SidebarContentWidth,
             Margin = 0, Padding = 2, Tooltip = "Nets haul every 10 seconds into the cargo hold, best when trawling open water. They come in when the ship docks or the hold is full." });

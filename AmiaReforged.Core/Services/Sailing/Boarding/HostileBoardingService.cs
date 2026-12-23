@@ -60,11 +60,20 @@ public sealed class HostileBoardingService : IHostileBoardingWorld, IDisposable
     public bool IsShipEngaged(ShipState ship) => _engine.IsShipEngaged(ship);
     public bool HasOnlineBoardersFrom(ShipState ship) => _module?.Players.Any(p => p.IsValid && p.LoginCreature is { IsValid: true } &&
         _engine.IsVisitFrom(ActorKey(p), ship.ShipId)) == true;
+    // public HostileBoardingEligibility Eligibility(NwPlayer player, ShipState source, ShipState? target) =>
+    //     _engine.Check(ActorKey(player), source, target);
     public HostileBoardingEligibility Eligibility(NwPlayer player, ShipState source, ShipState? target) =>
-        _engine.Check(ActorKey(player), source, target);
+        !PlayerBoardingEnabled ? HostileBoardingEligibility.Denied(PlayerBoardingOff) : _engine.Check(ActorKey(player), source, target);
+
+    /// <summary>OFF for now: players never go over to an NPC deck (too many area transitions). Pirates and sea creatures
+    /// come to the players' own deck instead (DeckRaidService). This refuses boarding whatever the config says;
+    /// the recovery tick stays on so anyone saved mid-visit is still brought back.</summary>
+    public static readonly bool PlayerBoardingEnabled = false;
+    public const string PlayerBoardingOff = "Boarding enemy ships is switched off for now.";
 
     public async Task BoardAsync(NwPlayer player, ShipState source, ShipState? target)
     {
+        if (!PlayerBoardingEnabled) { if (player.IsValid) player.SendServerMessage(PlayerBoardingOff); return; }
         try
         {
             var result = await _engine.BoardAsync(ActorKey(player), source, target);

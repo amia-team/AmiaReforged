@@ -25,10 +25,15 @@ public class ShipBoardingService
         _travelLifetime = TimeSpan.FromSeconds(options?.PartyConfirmationSeconds ?? 60);
     }
 
+    /// <summary>OFF for now: player ship to player ship boarding (BOARD, ACCEPT, REJECT) moves players between areas.
+    /// Requests are refused while this is false; the buttons are commented out of the helm and combat windows.</summary>
+    public static readonly bool ShipToShipBoardingEnabled = false;
+
     public bool TryRequestBoarding(ShipState requestingShip, ShipState? targetShip, string requestingPlayerName,
         out ShipBoardingRequest? request)
     {
         request = null;
+        if (!ShipToShipBoardingEnabled) return false;
         Cleanup();
         if (targetShip == null || string.IsNullOrWhiteSpace(targetShip.HelmsmanPCKey)) return false;
         ShipBoardingRequest candidate = new()
@@ -46,6 +51,7 @@ public class ShipBoardingService
 
     public async Task<ShipBoardingRequest?> TryAcceptBoardingAsync(string targetPlayerName)
     {
+        if (!ShipToShipBoardingEnabled) return null;
         Cleanup();
         ShipBoardingRequest? candidate = _book.ForTarget(targetPlayerName);
         if (candidate == null) return null;
