@@ -545,6 +545,27 @@ static class TreasureMapChecks
     }
 }
 
+/// <summary>The SAILING_REPAIR deck station: full repair, one a minute per ship, never on cutters.</summary>
+static class RepairStationChecks
+{
+    public static void Run(Action<bool, string> check)
+    {
+        var station = new ShipRepairStation(); var now = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        ShipState Ship(string id) => new() { ShipId = id, ShipName = id, DeckAreaResRef = "deck", AreaResRef = "ship_ocean1", MaximumHull = 140, Hull = 140 };
+        var sea = Ship("sea"); var other = Ship("other"); var cutter = Ship("cutter"); cutter.DefinitionId = CutterRentalFleet.DefinitionId;
+        check(!station.TryRepair(sea, now).Repaired, "A full hull needs no repair and does not start the wait.");
+        sea.Hull = 0;
+        check(station.TryRepair(sea, now).Repaired && sea.Hull == 140 && !sea.IsDisabled && !sea.Underway, "The repair station restores a sunk ship to full hull, stopped.");
+        sea.Hull = 50; other.Hull = 50;
+        check(!station.TryRepair(sea, now.AddSeconds(59)).Repaired && sea.Hull == 50 && station.TryRepair(other, now.AddSeconds(59)).Repaired, "Each ship waits a minute between its own repairs.");
+        check(station.TryRepair(sea, now + ShipRepairStation.Cooldown).Repaired && sea.Hull == 140, "After the wait it repairs again.");
+        cutter.Hull = 10;
+        check(!station.TryRepair(cutter, now).Repaired && cutter.Hull == 10, "Rental cutters keep their damage until the renter is charged.");
+        other.Hull = 5; other.IsStored = true;
+        check(!station.TryRepair(other, now.AddHours(1)).Repaired && other.Hull == 5, "A stored ship is not repaired from the deck.");
+    }
+}
+
 /// <summary>Fishing: odds, water, casts, nets, deck visuals, markets and the treasure map bonus.</summary>
 static class FishingChecks
 {

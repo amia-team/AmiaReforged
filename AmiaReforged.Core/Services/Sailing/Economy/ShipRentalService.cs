@@ -164,8 +164,9 @@ public sealed class ShipRentalService(ShipRegistryService registry, ShipPortServ
             ShipRentalRules.Return(state, ship, wallet.Account, port, physical.HasDeckOccupants(ship), DateTime.UtcNow), Valid, wallet, "rental-return", id);
         if (result.Success)
         {
+            ship.RepairHull(ship.MaximumHull); // The renter has paid for the damage; matches the hull saved by ShipRentalRules.Return.
             await persistence.TrySaveState(ship); await NwTask.SwitchToMainThread();
-            return MaritimeResult.Ok($"Rental returned. Damage settlement {settlement.Damage} gp; deposit refund {settlement.Refund} gp. Hull and cargo were not reset.");
+            return MaritimeResult.Ok($"Rental returned. Damage settlement {settlement.Damage} gp; deposit refund {settlement.Refund} gp. The ship has been repaired.");
         }
         return result;
     }

@@ -60,6 +60,7 @@ public static class ShipRentalRules
         vessel.RentalStored = true; vessel.RentalStoredPort = port; vessel.RentalStorageRevision = checked(state.Revision + 1);
         lease.ReturnPortId = port; lease.CargoAtReturn = 0;
         lease.ReturnHull = ship.Hull; lease.DamageSettlement = settlement.Damage; lease.DepositRefund = settlement.Refund;
+        vessel.RentalHull = ship.MaximumHull; // Damage is charged above; the vessel goes back into service repaired.
         lease.Status = ShipRentalStatus.Returned; lease.ReturnedAt = now;
         return settlement.Refund;
     }

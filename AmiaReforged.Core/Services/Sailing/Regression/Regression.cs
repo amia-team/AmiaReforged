@@ -64,6 +64,7 @@ static class Regression
         ShipDeedChecks.Run(Check);
         TreasureMapChecks.Run(Check);
         FishingChecks.Run(Check);
+        RepairStationChecks.Run(Check);
         await DeckRaidChecks.Run(Check);
         await PirateRespawnChecks.Run(Check);
         await OverlayChecks.Run(Check);

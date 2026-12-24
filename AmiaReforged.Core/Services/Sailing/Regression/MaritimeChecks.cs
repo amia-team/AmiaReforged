@@ -258,8 +258,9 @@ static class MaritimeChecks
         ShipSnapshotCodec.TryRestore(staleShip, activeSnapshot, out _);
         var restoredReturn = new MaritimeLedgerService(new ShipPersistenceOptions { DataDirectory = durable.Directory }, durable.Files, durable.Factory, durable.Options);
         await restoredReturn.InitializeAsync(staleRegistry);
-        check(restoredReturn.Ready && staleShip.IsStored && staleShip.StoredPortId == "southport" && staleShip.Hull == 90 && staleShip.Rental == null,
-            "Committed return journal restores storage and settled hull over an older active checkpoint without resurrecting the rental.");
+        check(restoredReturn.Ready && staleShip.IsStored && staleShip.StoredPortId == "southport" && staleShip.Hull == staleShip.MaximumHull && staleShip.Rental == null &&
+            restoredReturn.Snapshot().Rentals.Single(r => r.RentalId == durableAgreement.RentalId) is { ReturnHull: 90, DamageSettlement: 20, DepositRefund: 180 },
+            "Committed return journal charges the damage, then restores storage and a repaired hull over an older active checkpoint without resurrecting the rental.");
         staleShip.RentalStorageRevision += 100;
         var outdated = new MaritimeLedgerService(new ShipPersistenceOptions { DataDirectory = durable.Directory }, durable.Files, durable.Factory, durable.Options);
         await outdated.InitializeAsync(staleRegistry);

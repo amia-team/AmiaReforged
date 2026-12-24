@@ -222,6 +222,11 @@ public class HelmService : IDisposable
         }
 
         _fishing.RegisterInteractions(); // SAILING_FISHING stations on ship decks.
+        foreach (NwPlaceable station in NwObject.FindObjectsWithTag<NwPlaceable>(ShipRepairStation.StationTag))
+        {
+            station.OnLeftClick -= HandleRepairStationClick;
+            station.OnLeftClick += HandleRepairStationClick;
+        }
 
         foreach (IslandLocation island in
             _islandService.GetIslands())
@@ -1526,6 +1531,26 @@ public class HelmService : IDisposable
         //$"ship '{ship.ShipName}': " +
         //$"Hull={previousHull}->{ship.Hull}.");
     }
+    private readonly ShipRepairStation _repairStation = new();
+    /// <summary>SAILING_REPAIR placeable: anyone aboard clicks it to repair the hull in full. No window.</summary>
+    private void HandleRepairStationClick(PlaceableEvents.OnLeftClick evt)
+    {
+        try
+        {
+            NwPlayer player = evt.ClickedBy;
+            if (!player.IsValid || player.ControlledCreature is not { IsValid: true, IsDead: false } creature) return;
+            ShipState? ship = _physicalShipService.GetShipForPlayer(player.PlayerName) is { } name ? GetShip(name) : null;
+            if (ship == null || !_physicalShipService.IsPlayerPresent(ship.ShipName, player) ||
+                !_physicalShipService.IsInInterior(ship.ShipName, evt.Placeable.Area))
+            { player.SendServerMessage("You must be aboard this ship to repair it."); return; }
+            if (creature.Distance(evt.Placeable) > ShipRepairStation.Reach)
+            { player.SendServerMessage("Move closer to the repair station."); return; }
+            var (repaired, message) = _repairStation.TryRepair(ship, DateTime.UtcNow);
+            player.SendServerMessage(message);
+            if (repaired) _ = _shipStatePersistenceService.SaveState(ship);
+        }
+        catch (Exception ex) { Log.Error(ex, "Repair station click failed."); }
+    }
     public void RegisterHelm(ShipDefinition definition) => RegisterShipDefinition(definition);
     private Task? _initialization;
     private bool _catalogueLoaded;
@@ -2443,5 +2468,6 @@ public class HelmService : IDisposable
                 foreach (NwPlaceable obj in NwObject.FindObjectsWithTag<NwPlaceable>(island.ShipyardTag)) obj.OnLeftClick -= HandleShipyardClick;
         foreach (NwPlaceable obj in NwObject.FindObjectsWithTag<NwPlaceable>("ship_boarding_point")) obj.OnLeftClick -= HandleBoardingPointClick;
         foreach (NwPlaceable obj in NwObject.FindObjectsWithTag<NwPlaceable>("board_test")) obj.OnLeftClick -= HandleBoardTestClick;
+        foreach (NwPlaceable obj in NwObject.FindObjectsWithTag<NwPlaceable>(ShipRepairStation.StationTag)) obj.OnLeftClick -= HandleRepairStationClick;
     }
 }
