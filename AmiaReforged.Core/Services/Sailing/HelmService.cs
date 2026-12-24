@@ -120,6 +120,7 @@ public class HelmService : IDisposable
         _raids = raids;
         _seaCreatures = seaCreatures;
         _treasureMaps = treasureMaps;
+        shipCombatService.ShipHit += ShipImpactVfx.Play;
         _treasureMaps.DockRegistered += RefreshWorldInteractions; // A newly read dock map hooks up its shipyard.
         _registry = registry;
         _movement = movement;
@@ -2475,6 +2476,7 @@ public class HelmService : IDisposable
         _module = null;
         if (module == null) return;
         module.OnClientLeave -= HandleClientLeave;
+        _shipCombatService.ShipHit -= ShipImpactVfx.Play;
         _treasureMaps.DockRegistered -= RefreshWorldInteractions;
         if (!module.IsValid) return;
         foreach (NwPlayer player in module.Players.ToArray())

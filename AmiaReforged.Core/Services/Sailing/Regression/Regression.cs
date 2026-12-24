@@ -279,9 +279,12 @@ static class Regression
         combatRegistry.Register(pirate); combatRegistry.Register(playerShip);
         ShipCombatService weapons = new(combatRegistry, encounters,
             new ShipStatePersistenceService(new SailingPersistenceContextFactory(new DatabaseContextFactory())), null!);
+        List<ShipState> shown = []; Action<ShipState> show = shown.Add; weapons.ShipHit += show;
         var hit = await weapons.TryNpcAttack(pirate, playerShip);
+        Check(hit.Success && shown.Count == 1 && shown[0] == playerShip, "A weapon hit is announced once, for the ship that was hit, so its deck can show it.");
         Check(hit.Success && hit.Damage == 15 && hit.RemainingHull == 125, "NPC attacks share hull-aware weapon rules.");
         Check((await weapons.TryNpcAttack(pirate, playerShip)).IsCooldown, "NPC cooldown cannot be bypassed.");
+        Check(shown.Count == 1, "A shot refused by the cooldown shows nothing."); weapons.ShipHit -= show;
         Check((await weapons.TryNpcAttack(pirate, null)).NoTargetFound, "Missing explicit target never falls back.");
         playerShip.IsStored = true;
         Check((await weapons.TryNpcAttack(pirate, playerShip)).NoTargetFound, "Stored target cannot be attacked.");

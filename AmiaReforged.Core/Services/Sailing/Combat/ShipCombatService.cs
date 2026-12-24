@@ -156,6 +156,9 @@ public class ShipCombatService
 
     private readonly ShipRegistryService _registry;
 
+    /// <summary>Raised on the main thread after a weapon hit, by a player or a pirate, has damaged a ship.</summary>
+    public event Action<ShipState>? ShipHit;
+
     public ShipCombatService(
         ShipRegistryService registry,
         ShipEncounterService shipEncounterService,
@@ -324,6 +327,7 @@ public class ShipCombatService
         // Save captures synchronously and queues database work. A slow database must
         // not suspend the world tick or resume a later NPC decision off the main thread.
         _ = _shipStatePersistenceService.SaveState(target);
+        if (damage > 0) ShipHit?.Invoke(target);
         return result;
     }
 
