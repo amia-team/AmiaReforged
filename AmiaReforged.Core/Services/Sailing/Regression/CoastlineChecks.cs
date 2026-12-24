@@ -628,6 +628,8 @@ static class FishingChecks
             "The rod stays out while anyone on the ship is still casting.");
 
         // Nets.
+        check(FishingState.NetsMustComeIn(true, false) && FishingState.NetsMustComeIn(false, true) && !FishingState.NetsMustComeIn(true, true),
+            "Nets come in when nobody is aboard or the ship leaves the sea.");
         state.SetNets(ship, true, t);
         check(state.NetsOut(ship) && state.NetHauls(t.AddSeconds(9)).Count == 0 && state.NetHauls(t.AddSeconds(10)).Count == 1 &&
               state.NetHauls(t.AddSeconds(15)).Count == 0 && state.NetHauls(t.AddSeconds(45)).Count == 1, "Nets haul every 10 seconds; missed hauls do not stack.");
@@ -776,6 +778,93 @@ static class DeckRaidChecks
         await ai.UpdatePirates([pirate, prey]);
         check(ai.GetState(pirate) == PirateCombatState.Disengage && !navigation.IsNavigating(pirate),
             "A fleeing pirate can still be sunk: once disabled it stops.");
+    }
+}
+
+/// <summary>With nobody to chase, a pirate sails back to its home spot, but still hunts on the way.</summary>
+static class PirateHomeChecks
+{
+    public static async Task Run(Action<bool, string> check)
+    {
+        var land = new ShipObstacleService(); var areas = new SailingAreaService(); var navigation = new ShipNavigationService(land, areas);
+        var fang = OceanContactShipFactory.Create(OceanContactService.CreateBlackFang())!;
+        var registry = new ShipRegistryService(); registry.Register(fang);
+        var movement = new ShipMovementService(areas, land);
+        var combat = new ShipCombatService(registry, new ShipEncounterService(), new ShipStatePersistenceService(null!), null!);
+        var ai = new PirateAiService(navigation, combat, null, new DeckRaidService(null!, registry, null!), new ShipRoutePlannerService(areas), land);
+        await ai.UpdatePirates([fang]);
+        check(ai.GetState(fang) == PirateCombatState.Idle && !fang.Underway, "A pirate at home waits there.");
+        fang.X = 110; fang.Y = 80; // Left outside the ports by a chase.
+        await ai.UpdatePirates([fang]);
+        var end = navigation.GetRoute(fang)?.Waypoints.LastOrDefault();
+        check(ai.GetState(fang) == PirateCombatState.Return && fang.Underway && end is { X: 320, Y: 320 }, "With nobody to chase it plans a course home.");
+        var route = navigation.GetRoute(fang);
+        await ai.UpdatePirates([fang]);
+        check(ReferenceEquals(route, navigation.GetRoute(fang)), "It keeps that course instead of planning again every tick.");
+        // Sail the course the way the fleet tick does.
+        int ticks = 0;
+        for (; ticks < 1500 && ai.GetState(fang) == PirateCombatState.Return; ticks++)
+        {
+            if (navigation.IsNavigating(fang))
+            {
+                if (navigation.IsCurrentWaypointReached(fang) && navigation.AdvanceWaypoint(fang)) navigation.CancelNavigation(fang);
+                else
+                {
+                    fang.Heading = navigation.GetNavigationHeading(fang, 1);
+                    movement.TryMove(fang, navigation.GetMovementDistance(fang, fang.Heading, 1));
+                }
+            }
+            await ai.UpdatePirates([fang]);
+        }
+        check(ai.GetState(fang) == PirateCombatState.Idle && !fang.Underway && MathF.Abs(fang.X - 320) <= 3 && MathF.Abs(fang.Y - 320) <= 3,
+            $"It reaches home and stops (after {ticks} ticks at {fang.X}, {fang.Y}).");
+        fang.X = 250; fang.Y = 320; await ai.UpdatePirates([fang]);
+        var prey = new ShipState { ShipId = "prey", ShipName = "prey", DeckAreaResRef = "prey_d", AreaResRef = "ship_ocean1",
+            X = 250, Y = 350, ShipType = ShipType.Player, HelmsmanPCKey = "captain", Hull = 100, MaximumHull = 100 };
+        registry.Register(prey);
+        bool returning = ai.GetState(fang) == PirateCombatState.Return;
+        await ai.UpdatePirates([fang, prey]);
+        check(returning && ai.GetState(fang) == PirateCombatState.Pursue && ai.GetTarget(fang) == prey &&
+              navigation.GetRoute(fang)?.Waypoints.Last() is { X: 250, Y: 350 }, "A ship sighted on the way home is chased.");
+
+        // Ports are safe.
+        var islands = new IslandService(); var port = islands.GetIslands().Single(i => i.Id == "southport");
+        var guarded = new PirateAiService(navigation, combat, null, new DeckRaidService(null!, registry, null!), new ShipRoutePlannerService(areas), land, null, islands);
+        prey.X = port.OceanX + port.DockRadius + 2; prey.Y = port.OceanY; fang.X = prey.X + 4; fang.Y = prey.Y + 12;
+        await guarded.UpdatePirates([fang, prey]);
+        bool chasing = guarded.GetTarget(fang) == prey;
+        prey.X = port.OceanX + port.DockRadius - 1; fang.X = prey.X + 2; fang.Y = prey.Y; int hull = prey.Hull; // Alongside, but inside docking range.
+        await guarded.UpdatePirates([fang, prey]);
+        check(chasing && guarded.GetTarget(fang) == null && guarded.GetState(fang) == PirateCombatState.Return && prey.Hull == hull,
+            "A pirate breaks off and heads home once its prey is within docking range of a port, without firing or raiding.");
+        prey.X = port.OceanX + port.DockRadius + 2; fang.X = prey.X + 4; fang.Y = prey.Y + 12; await guarded.UpdatePirates([fang, prey]);
+        check(guarded.GetTarget(fang) == prey && guarded.GetState(fang) == PirateCombatState.Pursue, "Leaving docking range ends the protection.");
+    }
+}
+
+/// <summary>Damaged merchants are repaired on a timer and carry on with their route.</summary>
+static class MerchantRepairChecks
+{
+    public static void Run(Action<bool, string> check)
+    {
+        var navigation = new ShipNavigationService(new ShipObstacleService(), new SailingAreaService());
+        var gull = new ShipState { ShipId = MerchantRepairTimer.GoldenGullId, ShipName = "Golden Gull", DeckAreaResRef = "ship_gg_d", AreaResRef = "ship_ocean1",
+            X = 110, Y = 92, ShipType = ShipType.Merchant, MaximumHull = 140, Hull = 140 };
+        new MerchantTradeRouteService(navigation).AssignDriftwoodSouthportRoute(gull); navigation.AdvanceWaypoint(gull);
+        var timer = new MerchantRepairTimer(); var now = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc); var due = MerchantRepairTimer.RepairAfter;
+        check(!timer.Tick(gull, navigation, now) && !timer.Tick(gull, navigation, now + due), "An undamaged merchant is left alone.");
+        gull.Hull = 0;
+        check(!timer.Tick(gull, navigation, now) && !timer.Tick(gull, navigation, now + due - TimeSpan.FromSeconds(1)) && gull.IsDisabled, "A sunk merchant waits out the timer.");
+        check(timer.Tick(gull, navigation, now + due) && gull.Hull == 140 && navigation.IsNavigating(gull) && gull.Underway &&
+              navigation.GetCurrentWaypoint(gull)?.PortId == "southport", "Then it is repaired in full and carries on to the same port.");
+        gull.Hull = 0; navigation.CancelNavigation(gull); // As after a restart while sunk.
+        timer.Tick(gull, navigation, now);
+        check(timer.Tick(gull, navigation, now + due) && navigation.IsNavigating(gull) && navigation.GetRoute(gull) is { Loop: true, Waypoints.Count: 2 },
+            "A Golden Gull that lost its route in a restart gets it back.");
+        gull.Hull = 60; timer.Tick(gull, navigation, now);
+        check(timer.Tick(gull, navigation, now + due) && gull.Hull == 140, "A damaged merchant is repaired too.");
+        gull.ShipType = ShipType.Player; gull.Hull = 60; timer.Tick(gull, navigation, now);
+        check(!timer.Tick(gull, navigation, now + due) && gull.Hull == 60, "Player ships are not repaired by this timer.");
     }
 }
 

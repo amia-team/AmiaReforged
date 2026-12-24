@@ -67,6 +67,8 @@ static class Regression
         RepairStationChecks.Run(Check);
         await DeckRaidChecks.Run(Check);
         await PirateRespawnChecks.Run(Check);
+        await PirateHomeChecks.Run(Check);
+        MerchantRepairChecks.Run(Check);
         await OverlayChecks.Run(Check);
         ShipState large = Ship("large", hull: 140);
         Check(large.ApplyHullDamage(10) == 10 && large.Hull == 130, "Damage must not truncate a 140-hull ship.");

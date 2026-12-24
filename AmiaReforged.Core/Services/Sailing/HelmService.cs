@@ -1861,9 +1861,22 @@ public class HelmService : IDisposable
     private readonly DeckRaidService _raids;
     private readonly SeaCreatureService _seaCreatures;
 
+    private readonly MerchantRepairTimer _merchantRepair = new();
+
+    /// <summary>Configured pirates sail from server start instead of waiting for a player to come close.
+    /// Runs after saved ships are restored, so a saved pirate is never added twice.</summary>
+    private void SpawnPirates()
+    {
+        foreach (OceanContact contact in _oceanContactService.GetContacts(StartingAreaResRef))
+            if (contact.Type == EncounterType.Pirate && !contact.ConvertedToShip)
+                try { SpawnContactAsShip(contact); }
+                catch (Exception ex) { Log.Error(ex, "Pirate {0} could not be spawned.", contact.Id); }
+    }
+
     public async Task NavigateAllShips()
     {
         _physicalShipService.CleanupPlayers();
+        SpawnPirates();
         ShipState[] fleet = Ships.ToArray();
         _shipNavigationService.PruneRemovedShips(fleet);
         foreach (ShipState ship in fleet)
@@ -1871,6 +1884,11 @@ public class HelmService : IDisposable
             if (!ship.IsActiveWorld) continue;
             try
             {
+                if (_merchantRepair.Tick(ship, _shipNavigationService, DateTime.UtcNow))
+                {
+                    _ = _shipStatePersistenceService.SaveState(ship);
+                    Log.Info("{0} has been repaired and carries on trading.", ship.ShipName);
+                }
                 AdvanceShipMovement(ship);
                 UpdateDockingState(ship);
                 if (ship.ShipType != ShipType.Player || ship.IsDisabled || string.IsNullOrWhiteSpace(ship.HelmsmanPCKey)) continue;

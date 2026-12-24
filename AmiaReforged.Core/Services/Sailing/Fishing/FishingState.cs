@@ -53,6 +53,9 @@ public sealed class FishingState
 
     // ------------------------------------------------------------------ nets
 
+    /// <summary>Nets need the ship at sea and at least one player aboard to work them.</summary>
+    public static bool NetsMustComeIn(bool atSea, bool anyoneAboard) => !atSea || !anyoneAboard;
+
     public bool NetsOut(ShipState ship) => _nets.ContainsKey(ship.ShipId);
 
     /// <summary>Puts the nets out (the first haul comes one interval later) or brings them in.</summary>

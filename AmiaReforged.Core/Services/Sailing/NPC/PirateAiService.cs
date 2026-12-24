@@ -4,12 +4,12 @@ using NLog;
 
 namespace AmiaReforged.Core.Services.Sailing;
 
-public enum PirateCombatState { Idle, Acquire, Pursue, Position, Attack, Disengage, Boarding, Flee }
+public enum PirateCombatState { Idle, Acquire, Pursue, Position, Attack, Disengage, Boarding, Flee, Return }
 
 [ServiceBinding(typeof(PirateAiService))]
 public sealed class PirateAiService(ShipNavigationService navigation, ShipCombatService combat, HostileBoardingService? boarding = null,
     DeckRaidService? raids = null, ShipRoutePlannerService? planner = null, ShipObstacleService? obstacles = null,
-    ShipStatePersistenceService? persistence = null)
+    ShipStatePersistenceService? persistence = null, IslandService? islands = null)
 {
     /// <summary>A sunk pirate comes back this long after it went down, repaired, at its home spot.</summary>
     public static readonly TimeSpan RespawnAfter = TimeSpan.FromMinutes(30);
@@ -118,13 +118,15 @@ public sealed class PirateAiService(ShipNavigationService navigation, ShipCombat
             decision.State = PirateCombatState.Idle;
         }
         foreach (string spared in decision.Spared.Where(s => now >= s.Value).Select(s => s.Key).ToArray()) decision.Spared.Remove(spared);
-        if (decision.Target == null || !ships.Contains(decision.Target) || !StillChasing(pirate, decision.Target))
+        if (decision.Target == null || !ships.Contains(decision.Target) || !StillChasing(pirate, decision.Target) || InPort(decision.Target))
         {
+            // On its way home it keeps its course until it sights someone.
+            if (decision.State != PirateCombatState.Return) { navigation.CancelNavigation(pirate); decision.State = PirateCombatState.Acquire; }
+            decision.Target = ships.Where(s => Eligible(pirate, s) && !InPort(s) && !decision.Spared.ContainsKey(s.ShipId))
+                .OrderBy(s => ShipActionRules.Distance(pirate, s)).ThenBy(s => s.ShipId, StringComparer.Ordinal).FirstOrDefault();
+            if (decision.Target == null) { SailHome(pirate, decision, now); return; }
             navigation.CancelNavigation(pirate);
             decision.State = PirateCombatState.Acquire;
-            decision.Target = ships.Where(s => Eligible(pirate, s) && !decision.Spared.ContainsKey(s.ShipId))
-                .OrderBy(s => ShipActionRules.Distance(pirate, s)).ThenBy(s => s.ShipId, StringComparer.Ordinal).FirstOrDefault();
-            if (decision.Target == null) { decision.State = PirateCombatState.Idle; pirate.Underway = false; return; }
             decision.NextPlan = default;
         }
         ShipState target = decision.Target;
@@ -152,6 +154,24 @@ public sealed class PirateAiService(ShipNavigationService navigation, ShipCombat
             if (decision.State != PirateCombatState.Pursue) decision.State = PirateCombatState.Attack;
             await combat.TryNpcAttack(pirate, target);
         }
+    }
+
+    /// <summary>Ports are safe: a ship within docking range of one is neither chased, shot at nor raided.</summary>
+    private bool InPort(ShipState ship) => islands?.GetIslands().Any(i => ShipDisembarkRules.InDockRange(ship, i)) == true;
+
+    /// <summary>Close enough to its home spot to stop and wait there.</summary>
+    public const float HomeRadius = 3f;
+
+    /// <summary>Nobody to chase: go back to the home spot and wait there, so it never camps where a chase ended.</summary>
+    private void SailHome(ShipState pirate, Decision decision, DateTime now)
+    {
+        var (x, y) = Home(pirate) ?? (pirate.X, pirate.Y);
+        if (MathF.Sqrt(MathF.Pow(pirate.X - x, 2) + MathF.Pow(pirate.Y - y, 2)) <= HomeRadius)
+        { navigation.CancelNavigation(pirate); decision.State = PirateCombatState.Idle; return; }
+        decision.State = PirateCombatState.Return;
+        if (navigation.IsNavigating(pirate) || now < decision.NextPlan) return;
+        decision.NextPlan = now + ReplanInterval;
+        SailTo(pirate, x, y, pirate.Z);
     }
 
     /// <summary>A target stays chased while it is a player ship in the same sea and in detection range, disabled or not.</summary>

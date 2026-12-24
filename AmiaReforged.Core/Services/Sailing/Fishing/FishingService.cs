@@ -110,10 +110,11 @@ public sealed class FishingService
             if (players.TryGetValue(cast.Player, out var player) && ships.TryGetValue(cast.ShipId, out var ship))
                 Land(ship, FishingGear.Rod, player);
 
-        // Nets: in on docking, storage or a full hold; otherwise haul on time.
+        // Nets: in on docking, storage, a full hold or nobody aboard; otherwise haul on time.
         foreach (var ship in ships.Values.Where(_state.NetsOut))
         {
-            if (!ship.IsActiveWorld) { _state.SetNets(ship, false, now); continue; }
+            if (FishingState.NetsMustComeIn(ship.IsActiveWorld, _physical.GetPlayersAboard(ship.ShipName).Count > 0))
+            { _state.SetNets(ship, false, now); continue; }
             if (HoldFull(ship)) { _state.SetNets(ship, false, now); Tell(ship, "The hold is full. The nets are hauled in."); }
         }
         foreach (string id in _state.NetHauls(now))
