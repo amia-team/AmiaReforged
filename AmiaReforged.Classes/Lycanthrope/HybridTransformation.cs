@@ -35,12 +35,14 @@ public class HybridTransformation : ISpell
         Effect polymorphEffect = Effect.Polymorph(polymorphType);
         Effect lycanAcBonus = GetLycanAcEffect(creatureLevel, lycanLevel, out string? message);
 
-        polymorphEffect = Effect.LinkEffects(polymorphEffect, lycanAcBonus);
         polymorphEffect.SubType = EffectSubType.Extraordinary;
+        lycanAcBonus.SubType = EffectSubType.Extraordinary;
+        lycanAcBonus.Tag = PolymorphUtils.GreaterWildshapeBonusTag;
         if (creature.IsPlayerControlled(out NwPlayer? player) && message != null)
             player.SendServerMessage(message.ColorString(ColorConstants.Lime));
 
         creature.ApplyEffect(EffectDuration.Permanent, polymorphEffect);
+        creature.ApplyEffect(EffectDuration.Permanent, lycanAcBonus);
         creature.ApplyEffect(EffectDuration.Instant, Effect.VisualEffect(VfxType.ImpPolymorph));
 
         if (eventData.Spell.Id == AnimalTransformationSpellId)

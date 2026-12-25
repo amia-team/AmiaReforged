@@ -4,7 +4,13 @@ namespace AmiaReforged.Classes.EffectUtils.Polymorph;
 
 public static class PolymorphUtils
 {
-    private const string GreaterWildshapeBonusTag = "greater_wildshape_bonus";
+    /// <summary>
+    /// Bonuses that last as long as a polymorph get this tag and are applied on their own, never linked to the
+    /// polymorph effect. With two or more AC bonuses linked to it, the engine frees the wrong effect when the creature
+    /// takes another shape while shifted, and the server crashes some time later.
+    /// <see cref="GreaterWildshapeBonusRemover"/> removes the tagged bonuses on unpolymorph.
+    /// </summary>
+    public const string GreaterWildshapeBonusTag = "greater_wildshape_bonus";
 
     public static bool PreventDoublePolymorph(NwCreature caster)
     {
