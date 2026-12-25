@@ -33,8 +33,8 @@ public sealed class ShipSpellEffectDefinition
     /// <summary>Shown on the deck of the ship the spell affects.</summary>
     public VfxType ImpactVfx { get; init; }
 
-    /// <summary>Repairs and shields. Aimed at any creature, the caster included, these are the ordinary spell.</summary>
-    public bool AidsOwnShip => EffectType is ShipSpellEffectType.Repair or ShipSpellEffectType.Defensive;
+    /// <summary>Repairs, shields and invisibility. Aimed at any creature, the caster included, these are the ordinary spell.</summary>
+    public bool AidsOwnShip => EffectType is ShipSpellEffectType.Repair or ShipSpellEffectType.Defensive or ShipSpellEffectType.Concealment;
 
     /// <summary>
     /// Maximum distance at which the spell can affect

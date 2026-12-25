@@ -321,6 +321,7 @@ public class ShipCombatService
             if (remaining > TimeSpan.Zero) return ShipAttackResult.Cooldown(weapon, remaining);
             _nextAttackAllowed[attacker.ShipId] = now + weapon.Cooldown;
         }
+        attacker.Reveal(); // Firing ends an Invisibility spell.
         int previousHull = target!.Hull;
         int damage = target.ApplyHullDamage(weapon.Damage);
         ShipAttackResult result = ShipAttackResult.Successful(target, weapon, damage, previousHull, target.Hull, ShipActionRules.Distance(attacker, target));

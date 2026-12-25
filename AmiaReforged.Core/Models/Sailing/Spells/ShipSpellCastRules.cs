@@ -31,10 +31,18 @@ public static class ShipSpellCastRules
     ];
 
     /// <summary>Aimed at another creature (a raider, a monster), a spell cast aboard is an ordinary spell.
-    /// Aimed at the ground, an object or the caster, it is a ship spell. Repairs and shields differ: aimed at the
+    /// Aimed at the ground, an object or the caster, it is a ship spell. Repairs, shields and invisibility differ: aimed at the
     /// caster they are ordinary too, so a cleric can still heal themselves aboard.</summary>
     public static bool IsOrdinaryCast(uint casterId, uint? targetCreatureId, bool aidsOwnShip = false) =>
         targetCreatureId is { } target && (aidsOwnShip || target != casterId);
+
+    /// <summary>Why a spell on the caster's own ship would be wasted or is not allowed, or null.</summary>
+    public static string? AidRefusal(ShipSpellEffectDefinition definition, ShipState ship, bool rentalCutter, DateTime now) => definition.EffectType switch
+    {
+        ShipSpellEffectType.Repair => RepairRefusal(rentalCutter, ship.Hull, ship.MaximumHull),
+        ShipSpellEffectType.Defensive when ship.ActiveWard(now) > definition.HullWard => "A stronger shield already protects your ship.",
+        _ => null
+    };
 
     /// <summary>Why a repair spell cannot mend this ship, or null. A hull at 0 can be repaired.</summary>
     public static string? RepairRefusal(bool rentalCutter, int hull, int maximumHull) =>

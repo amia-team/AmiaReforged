@@ -176,7 +176,7 @@ public sealed class PirateAiService(ShipNavigationService navigation, ShipCombat
 
     /// <summary>A target stays chased while it is a player ship in the same sea and in detection range, disabled or not.</summary>
     private static bool StillChasing(ShipState pirate, ShipState target) =>
-        target.ShipType == ShipType.Player && ShipActionRules.CanInteract(pirate, target) &&
+        target.ShipType == ShipType.Player && !target.IsHidden(DateTime.UtcNow) && ShipActionRules.CanInteract(pirate, target) &&
         ShipActionRules.Distance(pirate, target) <= DetectionRange;
 
     /// <summary>Chart-planned course around traced land; straight steering if no chart course is possible.</summary>
@@ -253,7 +253,7 @@ public sealed class PirateAiService(ShipNavigationService navigation, ShipCombat
 
     private static bool Eligible(ShipState pirate, ShipState target) =>
         target.ShipType == ShipType.Player && !string.IsNullOrWhiteSpace(target.HelmsmanPCKey) &&
-        !target.IsDisabled && ShipActionRules.CanInteract(pirate, target) &&
+        !target.IsDisabled && !target.IsHidden(DateTime.UtcNow) && ShipActionRules.CanInteract(pirate, target) &&
         ShipActionRules.Distance(pirate, target) <= DetectionRange;
     private static int TurnDistance(Heading a, Heading b)
     { int difference = Math.Abs((int)a - (int)b); return Math.Min(difference, 8 - difference); }

@@ -77,7 +77,7 @@ static class ShipMagicChecks
                     definition.SpellId == (int)Anvil.API.Spell.LightningBolt ? vfx.PlayLightningBolt : ship => vfx.PlayImpact(ship, definition);
                 object?[] args = [source, selected, definition, impact, 0];
                 bool result = (bool)damage.Invoke(effects, args)!;
-                if (result) check((int)args[4]! == (Anvil.API.Spell)definition.SpellId switch { Anvil.API.Spell.MagicMissile => 5, Anvil.API.Spell.FlameStrike => 15, Anvil.API.Spell.Crumble => 20, _ => 10 },
+                if (result) check((int)args[4]! == (Anvil.API.Spell)definition.SpellId switch { Anvil.API.Spell.MagicMissile => 5, Anvil.API.Spell.FlameStrike => 15, Anvil.API.Spell.Crumble or Anvil.API.Spell.IsaacsGreaterMissileStorm => 20, _ => 10 },
                     "Each attack spell deals its own hull damage.");
                 return result;
             }
@@ -92,6 +92,7 @@ static class ShipMagicChecks
             Anvil.API.ClassType[] arcane = [Anvil.API.ClassType.Wizard, Anvil.API.ClassType.Sorcerer], divine = [Anvil.API.ClassType.Cleric, Anvil.API.ClassType.Druid];
             foreach (var (spell, left, shown, classes) in new[] {
                 (Anvil.API.Spell.Fireball, 90, Anvil.API.VfxType.ImpFlameM, arcane), (Anvil.API.Spell.LightningBolt, 90, Anvil.API.VfxType.ImpLightningM, arcane),
+                (Anvil.API.Spell.IsaacsGreaterMissileStorm, 80, Anvil.API.VfxType.ImpMagblue, arcane),
                 (Anvil.API.Spell.MagicMissile, 95, Anvil.API.VfxType.ImpMagblue, arcane), (Anvil.API.Spell.SearingLight, 90, Anvil.API.VfxType.ImpSunstrike, divine),
                 (Anvil.API.Spell.CallLightning, 90, Anvil.API.VfxType.ImpLightningM, divine), (Anvil.API.Spell.FlameStrike, 85, Anvil.API.VfxType.ImpDivineStrikeFire, divine),
                 (Anvil.API.Spell.Crumble, 80, Anvil.API.VfxType.ImpDustExplosion, divine) })
@@ -184,8 +185,29 @@ static class ShipMagicChecks
             source.WardHull(5, DateTime.UtcNow.AddSeconds(-1)); check(source.ApplyHullDamage(15) == 15, "An expired shield does nothing."); source.Hull = 100;
             check(ShipSpellCastRules.IsOrdinaryCast(1, 1, true) && ShipSpellCastRules.IsOrdinaryCast(1, 2, true) && !ShipSpellCastRules.IsOrdinaryCast(1, null, true) &&
                 ShipSpellDefinitions.All.Values.Where(d => d.AidsOwnShip).Select(d => (Anvil.API.Spell)d.SpellId).ToHashSet().SetEquals([Anvil.API.Spell.CureSeriousWounds,
-                    Anvil.API.Spell.Regenerate, Anvil.API.Spell.ShieldOfFaith, Anvil.API.Spell.Barkskin]),
+                    Anvil.API.Spell.Regenerate, Anvil.API.Spell.ShieldOfFaith, Anvil.API.Spell.Barkskin,
+                    Anvil.API.Spell.Stoneskin, Anvil.API.Spell.Invisibility]),
                 "Repairs and shields aimed at any creature, the caster included, are ordinary; aimed at an object they are ship spells.");
+            // Arcane utility: Slow with Entangle, Stoneskin over weaker shields, Invisibility against pirates.
+            var slow = Spell(Anvil.API.Spell.Slow);
+            check((bool)control.Invoke(effects, [source, target, slow])! && Slow() && effectState.GetMovementMultiplier(target) == 0.5f && slow.Duration == TimeSpan.FromSeconds(60),
+                "Slow and Entangle together still only halve the speed.");
+            source.WardHull(0, default); source.Hull = 100;
+            check(Aid(Anvil.API.Spell.Barkskin).Done && Aid(Anvil.API.Spell.Stoneskin).Done && source.ApplyHullDamage(15) == 5, "Stoneskin replaces a weaker shield and takes 10 off each hit.");
+            check(!Aid(Anvil.API.Spell.Barkskin).Done && source.ApplyHullDamage(15) == 5 && source.ApplyHullDamage(0) == 0, "A weaker shield is refused while Stoneskin holds.");
+            source.WardHull(0, default); source.Hull = 100;
+            bool Seen(string rule) => (bool)typeof(PirateAiService).GetMethod(rule, System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.Invoke(null, [target, source])!;
+            source.HelmsmanPCKey = "caster";
+            check(Seen("Eligible") && Seen("StillChasing") && Aid(Anvil.API.Spell.Invisibility).Done && !Seen("Eligible") && !Seen("StillChasing"),
+                "Pirates neither pick nor keep chasing an invisible ship.");
+            target.Hull = 100; check(Apply(fire, target) && Seen("Eligible") && Seen("StillChasing"), "An attack spell ends invisibility.");
+            Aid(Anvil.API.Spell.Invisibility); Slow(); check(Seen("Eligible"), "A slowing spell ends invisibility.");
+            source.Hide(DateTime.UtcNow.AddSeconds(-1)); check(Seen("Eligible"), "Invisibility runs out.");
+            var gunnery = (ShipCombatService)resolve(typeof(ShipCombatService));
+            source.Hide(DateTime.UtcNow.AddMinutes(1)); target.Hull = 100; source.WeaponResRef = "ship_ballista";
+            object? shot = Enum.GetValues<Heading>().Select(h => { source.Heading = h; return typeof(ShipCombatService).GetMethod("ExecuteAttack", Private)!.Invoke(gunnery, [source, target]); })
+                .FirstOrDefault(r => ((ShipCombatService.ShipAttackResult)r!).Success);
+            check(shot != null && !source.IsHidden(DateTime.UtcNow), "Firing the ship's weapon ends invisibility."); source.HelmsmanPCKey = null; target.Hull = 100;
             // Deck fireball and lightning bolt: the bow faces east on every deck, bearings run counterclockwise (port is north).
             var deckSpot = new System.Numerics.Vector3(42, 42, 3);
             ShipState Sailing(Heading heading) => new() { ShipId = "f", ShipName = "f", DeckAreaResRef = "deck", AreaResRef = "ship_ocean1", X = 100, Y = 100, Heading = heading };

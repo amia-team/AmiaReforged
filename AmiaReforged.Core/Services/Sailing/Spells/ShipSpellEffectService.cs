@@ -82,8 +82,7 @@ public sealed class ShipSpellEffectService
         if (reason == null && !caster.IsDMAvatar && caster.Area?.GetObjectVariable<LocalVariableInt>("NoCasting").Value == 1)
             reason = "NoCasting area restriction";
         if (reason == null) return true;
-        if (definition.EffectType == ShipSpellEffectType.Repair && source != null &&
-            ShipSpellCastRules.RepairRefusal(CutterRentalFleet.IsCutter(source), source.Hull, source.MaximumHull) is { } refusal)
+        if (source != null && ShipSpellCastRules.AidRefusal(definition, source, CutterRentalFleet.IsCutter(source), DateTime.UtcNow) is { } refusal)
             player.SendServerMessage(refusal);
         Log.Warn("Ship spell validation rejected: player={0}, spell={1}, source={2}, target={3}, reason={4}.",
             player.PlayerName, spell.Id, source?.ShipId, selectedTarget?.ShipId, reason);
@@ -98,8 +97,7 @@ public sealed class ShipSpellEffectService
     {
         if (!_registry.IsCurrent(source) || !ShipActionRules.IsActive(source)) return "source inactive/unregistered";
         // A ship at 0 hull may still cast: its crew can fight on or mend it.
-        if (definition.EffectType == ShipSpellEffectType.Repair &&
-            ShipSpellCastRules.RepairRefusal(CutterRentalFleet.IsCutter(source!), source!.Hull, source.MaximumHull) is { } refusal) return refusal;
+        if (ShipSpellCastRules.AidRefusal(definition, source!, CutterRentalFleet.IsCutter(source!), DateTime.UtcNow) is { } refusal) return refusal;
         if (definition.RequiresEnemyTarget || definition.RequiresEncounter)
         {
             if (!_registry.IsCurrent(selectedTarget) || !ShipActionRules.CanInteract(source!, selectedTarget) ||
@@ -114,6 +112,7 @@ public sealed class ShipSpellEffectService
     {
         damage = 0;
         if (definition.EffectType != ShipSpellEffectType.Offensive || DefinitionRejection(source, definition, target) != null) return false;
+        source.Reveal(); // Attacking ends an Invisibility spell.
         damage = target.ApplyHullDamage(definition.HullDamage);
         impact(target);
         Log.Info("Ship spell damage: spell={0}, source={1}, target={2}, damage={3}, hull={4}.",
@@ -132,6 +131,7 @@ public sealed class ShipSpellEffectService
     private bool ApplyControlSpell(ShipState source, ShipState? target, ShipSpellEffectDefinition definition)
     {
         if (definition.EffectType != ShipSpellEffectType.Control || DefinitionRejection(source, definition, target) != null) return false;
+        source.Reveal();
         // Casting it again restarts the time; two casters do not slow a ship twice.
         _shipSpellEffectStateService.ApplySpeedBoost(target!, definition.DisplayName, (definition.SpeedMultiplier - 1f) * 100f, definition.Duration);
         _shipSpellVfxService.PlayImpact(target!, definition);
@@ -143,6 +143,7 @@ public sealed class ShipSpellEffectService
         repaired = 0;
         if (!definition.AidsOwnShip || DefinitionRejection(source, definition, null) != null) return false;
         if (definition.EffectType == ShipSpellEffectType.Repair) repaired = source.RepairHull(definition.HullRepair);
+        else if (definition.EffectType == ShipSpellEffectType.Concealment) source.Hide(DateTime.UtcNow + definition.Duration);
         else source.WardHull(definition.HullWard, DateTime.UtcNow + definition.Duration);
         _shipSpellVfxService.PlayImpact(source, definition);
         Log.Info("Ship aid spell: spell={0}, ship={1}, repaired={2}, hull={3}.", definition.SpellId, source.ShipId, repaired, source.Hull);
@@ -214,6 +215,7 @@ public sealed class ShipSpellEffectService
 
             case ShipSpellEffectType.Defensive:
             case ShipSpellEffectType.Repair:
+            case ShipSpellEffectType.Concealment:
 
                 return ProcessOwnShipSpell(player, definition);
 
@@ -564,6 +566,9 @@ public sealed class ShipSpellEffectService
             TellCrew(ship, $"{definition.DisplayName} mends the {ship.ShipName}: {repaired} hull restored.",
                 $"{title}\nHull: {ship.Hull}/{ship.MaximumHull}");
         }
+        else if (definition.EffectType == ShipSpellEffectType.Concealment)
+            TellCrew(ship, $"{definition.DisplayName} hides the {ship.ShipName} from pirates for {definition.Duration.TotalSeconds:0} seconds, or until she attacks.",
+                $"{title}\nHidden from pirates\nDuration: {definition.Duration.TotalSeconds:0} seconds");
         else TellCrew(ship, $"{definition.DisplayName} shields the {ship.ShipName}: each hit does {definition.HullWard} less damage for {definition.Duration.TotalSeconds:0} seconds.",
             $"{title}\nEach hit: -{definition.HullWard} damage\nDuration: {definition.Duration.TotalSeconds:0} seconds");
         return true;
@@ -575,10 +580,11 @@ public sealed class ShipSpellEffectService
         if (source == null || target == null || !ApplyControlSpell(source, target, definition)) return false;
         ShipSpellDeckVfx.Attack(definition.SpellId, caster, source, target);
         string effect = $"Speed: {definition.SpeedMultiplier * 100:0}%\nDuration: {definition.Duration.TotalSeconds:0} seconds";
-        string title = $"🌿 {definition.DisplayName.ToUpperInvariant()}";
-        player.SendServerMessage($"Kelp grips the {target.ShipName}, slowing it for {definition.Duration.TotalSeconds:0} seconds.");
+        string title = $"✨ {definition.DisplayName.ToUpperInvariant()}";
+        string grip = definition.SpellId == (int)Spell.Entangle ? "Kelp grips" : $"{definition.DisplayName} takes hold of";
+        player.SendServerMessage($"{grip} the {target.ShipName}, slowing it for {definition.Duration.TotalSeconds:0} seconds.");
         _sailingNuiService.ShowCombatMessage(player, $"{title}\n{target.ShipName}\n{effect}");
-        TellCrew(target, $"Kelp grips the {target.ShipName}, slowing it for {definition.Duration.TotalSeconds:0} seconds.", $"{title}\n{effect}");
+        TellCrew(target, $"{grip} the {target.ShipName}, slowing it for {definition.Duration.TotalSeconds:0} seconds.", $"{title}\n{effect}");
         return true;
     }
 

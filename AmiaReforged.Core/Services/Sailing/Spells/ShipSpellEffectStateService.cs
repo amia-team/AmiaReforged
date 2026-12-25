@@ -42,15 +42,17 @@ public sealed class ShipSpellEffectStateService
             return 1.0f;
         }
 
-        float multiplier = 1.0f;
+        float multiplier = 1.0f, slowest = 1.0f;
 
         foreach (ShipSpellEffectInstance effect in effects)
         {
-            multiplier *=
+            // Slowing spells (Slow, Entangle) do not add up: only the strongest counts.
+            if (effect.SpeedMultiplier < 1.0f) slowest = Math.Min(slowest, effect.SpeedMultiplier);
+            else multiplier *=
                 effect.SpeedMultiplier;
         }
 
-        return multiplier;
+        return multiplier * slowest;
     }
 
     public void ApplySpeedBoost(

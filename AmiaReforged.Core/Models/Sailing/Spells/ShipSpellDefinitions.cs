@@ -71,6 +71,27 @@ public static class ShipSpellDefinitions
                     }
                 },
 
+                // Wizard and sorcerer. Bards also get Slow and Invisibility, druids Stoneskin.
+                { (int)Spell.IsaacsGreaterMissileStorm, Attack(Spell.IsaacsGreaterMissileStorm, "Greater Missile Storm", 20, 20, VfxType.ImpMagblue) },
+                {
+                    (int)Spell.Slow,
+                    new ShipSpellEffectDefinition
+                    {
+                        SpellId = (int)Spell.Slow, DisplayName = "Slow", EffectType = ShipSpellEffectType.Control,
+                        SpeedMultiplier = 0.5f, Duration = TimeSpan.FromSeconds(60), MaxRange = 20,
+                        ImpactVfx = VfxType.ImpSlow, RequiresEnemyTarget = true, RequiresEncounter = true
+                    }
+                },
+                { (int)Spell.Stoneskin, Ward(Spell.Stoneskin, "Stoneskin", 10, VfxType.ImpMagicProtection) },
+                {
+                    (int)Spell.Invisibility,
+                    new ShipSpellEffectDefinition
+                    {
+                        SpellId = (int)Spell.Invisibility, DisplayName = "Invisibility", EffectType = ShipSpellEffectType.Concealment,
+                        Duration = TimeSpan.FromSeconds(60), ImpactVfx = VfxType.FnfSmokePuff
+                    }
+                },
+
                 // Cleric and druid spells. Other classes with the spell on their list may use it too.
                 { (int)Spell.SearingLight, Attack(Spell.SearingLight, "Searing Light", 10, 25, VfxType.ImpSunstrike) },
                 { (int)Spell.CallLightning, Attack(Spell.CallLightning, "Call Lightning", 10, 25, VfxType.ImpLightningM) },
@@ -87,8 +108,8 @@ public static class ShipSpellDefinitions
                 },
                 { (int)Spell.CureSeriousWounds, Repair(Spell.CureSeriousWounds, "Cure Serious Wounds", 10, VfxType.ImpHealingM) },
                 { (int)Spell.Regenerate, Repair(Spell.Regenerate, "Regenerate", 30, VfxType.ImpHealingX) },
-                { (int)Spell.ShieldOfFaith, Ward(Spell.ShieldOfFaith, "Shield of Faith", VfxType.ImpAcBonus) },
-                { (int)Spell.Barkskin, Ward(Spell.Barkskin, "Barkskin", VfxType.ImpHeadNature) }
+                { (int)Spell.ShieldOfFaith, Ward(Spell.ShieldOfFaith, "Shield of Faith", 5, VfxType.ImpAcBonus) },
+                { (int)Spell.Barkskin, Ward(Spell.Barkskin, "Barkskin", 5, VfxType.ImpHeadNature) }
             };
 
     private static ShipSpellEffectDefinition Attack(Spell spell, string name, int damage, float range, VfxType impact) => new()
@@ -100,9 +121,9 @@ public static class ShipSpellDefinitions
     private static ShipSpellEffectDefinition Repair(Spell spell, string name, int hull, VfxType impact) => new()
     { SpellId = (int)spell, DisplayName = name, EffectType = ShipSpellEffectType.Repair, HullRepair = hull, ImpactVfx = impact };
 
-    private static ShipSpellEffectDefinition Ward(Spell spell, string name, VfxType impact) => new()
+    private static ShipSpellEffectDefinition Ward(Spell spell, string name, int ward, VfxType impact) => new()
     {
-        SpellId = (int)spell, DisplayName = name, EffectType = ShipSpellEffectType.Defensive, HullWard = 5,
+        SpellId = (int)spell, DisplayName = name, EffectType = ShipSpellEffectType.Defensive, HullWard = ward,
         Duration = TimeSpan.FromSeconds(60), ImpactVfx = impact
     };
 }

@@ -16,7 +16,7 @@ public static class ShipSpellDeckVfx
     public const float DeckBowDegrees = 0f;
     public const float FlightDistance = 30f;
     private const float EdgeMargin = 2f, TileSize = 10f, LaunchHeight = 1.5f;
-    private const int MissileCount = 5;
+    private const int MissileCount = 5, StormMissileCount = 20;
     private const float MissileInterval = 0.1f;
     private const string MarkerResRef = "plc_invisobj";
     private static readonly TimeSpan MarkerLifetime = TimeSpan.FromSeconds(8), BoltTime = TimeSpan.FromSeconds(1.5);
@@ -46,14 +46,14 @@ public static class ShipSpellDeckVfx
     });
 
     /// <summary>A volley of homing missiles, as the server's own Magic Missile shows them. Call on the main thread.</summary>
-    public static void MagicMissile(NwCreature caster, ShipState source, ShipState target) => Show("magic missile", caster, source, target, (start, end) =>
+    public static void MagicMissile(NwCreature caster, ShipState source, ShipState target, int missiles = MissileCount) => Show("missile volley", caster, source, target, (start, end) =>
     {
         NwGameObject? emitter = OnDeck(caster.Area, source) ? caster : Marker(start);
         if (emitter == null || Marker(end) is not { } strike) return;
         // The missiles fly from whoever applies the effect, so the emitter has to apply it.
         NWScript.AssignCommand(emitter, () =>
         {
-            for (int i = 0; i < MissileCount; i++)
+            for (int i = 0; i < missiles; i++)
                 NWScript.DelayCommand(i * MissileInterval, () =>
                 { if (strike.IsValid) strike.ApplyEffect(EffectDuration.Instant, Effect.VisualEffect(VfxType.ImpMirv)); });
         });
@@ -66,6 +66,8 @@ public static class ShipSpellDeckVfx
         switch ((Spell)spellId)
         {
             case Spell.MagicMissile: MagicMissile(caster, source, target); break;
+            case Spell.IsaacsGreaterMissileStorm: MagicMissile(caster, source, target, StormMissileCount); break;
+            case Spell.Slow: Strikes("slow", caster, source, target, VfxType.ImpSlow); break;
             case Spell.SearingLight: Ray("searing light", caster, source, target, VfxType.BeamHoly, VfxType.ImpSunstrike); break;
             case Spell.CallLightning: Strikes("call lightning", caster, source, target, VfxType.ImpLightningM, VfxType.ImpLightningM, VfxType.ImpLightningM); break;
             case Spell.FlameStrike: Strikes("flame strike", caster, source, target, VfxType.ImpDivineStrikeFire); break;
