@@ -7,7 +7,7 @@ using NWN.Core;
 namespace AmiaReforged.Core.Services.Sailing;
 
 /// <summary>
-/// Shows a ship Fireball, Lightning Bolt or Magic Missile leaving the caster's deck: it flies from the caster toward the target
+/// Shows an attack spell leaving the caster's deck: it flies from the caster toward the target
 /// ship's true direction and bursts out over the water. Visual only; hull damage is applied elsewhere.
 /// </summary>
 public static class ShipSpellDeckVfx
@@ -33,13 +33,16 @@ public static class ShipSpellDeckVfx
     });
 
     /// <summary>A bolt strikes out from the caster's hand. Call on the main thread.</summary>
-    public static void LightningBolt(NwCreature caster, ShipState source, ShipState target) => Show("lightning bolt", caster, source, target, (start, end) =>
+    public static void LightningBolt(NwCreature caster, ShipState source, ShipState target) =>
+        Ray("lightning bolt", caster, source, target, VfxType.BeamLightning, VfxType.ImpLightningM);
+
+    private static void Ray(string name, NwCreature caster, ShipState source, ShipState target, VfxType beam, VfxType burst) => Show(name, caster, source, target, (start, end) =>
     {
         bool fromHand = OnDeck(caster.Area, source);
         NwGameObject? emitter = fromHand ? caster : Marker(start);
         if (emitter == null || Marker(end) is not { } strike) return;
-        strike.ApplyEffect(EffectDuration.Temporary, Effect.Beam(VfxType.BeamLightning, emitter, fromHand ? BodyNode.Hand : BodyNode.Chest), BoltTime);
-        end.ApplyEffect(EffectDuration.Instant, Effect.VisualEffect(VfxType.ImpLightningM));
+        strike.ApplyEffect(EffectDuration.Temporary, Effect.Beam(beam, emitter, fromHand ? BodyNode.Hand : BodyNode.Chest), BoltTime);
+        end.ApplyEffect(EffectDuration.Instant, Effect.VisualEffect(burst));
     });
 
     /// <summary>A volley of homing missiles, as the server's own Magic Missile shows them. Call on the main thread.</summary>
@@ -56,6 +59,25 @@ public static class ShipSpellDeckVfx
         });
         _ = BurstAsync(end, FlightTime(Vector3.Distance(start.Position, end.Position)), VfxType.ImpMagblue);
     });
+
+    /// <summary>The deck effect of every attack spell without its own message code. Call on the main thread.</summary>
+    public static void Attack(int spellId, NwCreature caster, ShipState source, ShipState target)
+    {
+        switch ((Spell)spellId)
+        {
+            case Spell.MagicMissile: MagicMissile(caster, source, target); break;
+            case Spell.SearingLight: Ray("searing light", caster, source, target, VfxType.BeamHoly, VfxType.ImpSunstrike); break;
+            case Spell.CallLightning: Strikes("call lightning", caster, source, target, VfxType.ImpLightningM, VfxType.ImpLightningM, VfxType.ImpLightningM); break;
+            case Spell.FlameStrike: Strikes("flame strike", caster, source, target, VfxType.ImpDivineStrikeFire); break;
+            case Spell.Crumble: Strikes("crumble", caster, source, target, VfxType.ImpDustExplosion, VfxType.ComChunkStoneMedium); break;
+            case Spell.Entangle: Strikes("entangle", caster, source, target, VfxType.FnfGasExplosionNature); break;
+        }
+    }
+
+    // Strikes out over the water in the target's direction, half a second apart.
+    private static void Strikes(string name, NwCreature caster, ShipState source, ShipState target, params VfxType[] effects) =>
+        Show(name, caster, source, target, (start, end) =>
+        { for (int i = 0; i < effects.Length; i++) _ = BurstAsync(end, TimeSpan.FromSeconds(0.5 * (i + 1)), effects[i]); });
 
     // Never throws: a missing effect must not spoil the spell.
     private static void Show(string name, NwCreature caster, ShipState source, ShipState target, Action<Location, Location> play)

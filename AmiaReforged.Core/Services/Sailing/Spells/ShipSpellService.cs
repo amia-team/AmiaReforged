@@ -78,12 +78,12 @@ public sealed class ShipSpellService : IDisposable
         // the sailing dispatcher applies effects at successful script impact.
         if (eventData.Caster is NwCreature caster && caster.IsPlayerControlled(out NwPlayer? player) &&
             eventData.Item == null && eventData.Spell is { } spell &&
-            ShipSpellEffectService.TryGetDefinition(spell, out _))
+            ShipSpellEffectService.TryGetDefinition(spell, out ShipSpellEffectDefinition? definition) && definition != null)
         {
             if (!TryGetNativeSource(player, out ShipState? source))
             { Log.Info("Ship spell pre-cast ignored: player={0}, spell={1}, reason=no registered aboard source.", player.PlayerName, spell.Id); return; }
             // Aimed at a raider or monster: leave it to the ordinary spell. The dispatcher makes the same check at impact.
-            if (IsOrdinaryCast(caster, eventData.TargetObject)) return;
+            if (IsOrdinaryCast(caster, spell, eventData.TargetObject)) return;
             DateTime now = DateTime.UtcNow;
             TimeSpan wait = _cooldown.Remaining(player.PlayerName, now);
             if (!eventData.PreventSpellCast && wait > ShipSpellCooldown.NormalCastGrace)
@@ -98,7 +98,8 @@ public sealed class ShipSpellService : IDisposable
                     () => _shipSpellEffectService.CanProcessSpell(player, caster, spell, target)))
             {
                 eventData.PreventSpellCast = true;
-                player.SendServerMessage("Your ship cannot cast that spell now. Offensive spells require a valid Combat target in range.");
+                player.SendServerMessage("Your ship cannot cast that spell now." + (definition.RequiresEnemyTarget
+                    ? " Pick a target in the combat window that is in range and not already disabled." : ""));
                 return;
             }
             _cooldown.Start(player.PlayerName, now);
@@ -157,8 +158,9 @@ public sealed class ShipSpellService : IDisposable
         return apply(cast.Target);
     }
 
-    public static bool IsOrdinaryCast(NwCreature caster, NwObject? target) =>
-        ShipSpellCastRules.IsOrdinaryCast(caster.ObjectId, target is NwCreature { IsValid: true } creature ? creature.ObjectId : null);
+    public static bool IsOrdinaryCast(NwCreature caster, NwSpell spell, NwObject? target) =>
+        ShipSpellCastRules.IsOrdinaryCast(caster.ObjectId, target is NwCreature { IsValid: true } creature ? creature.ObjectId : null,
+            ShipSpellEffectService.TryGetDefinition(spell, out ShipSpellEffectDefinition? definition) && definition!.AidsOwnShip);
 
     public bool TryGetNativeSource(NwPlayer player, out ShipState? source)
     {
@@ -204,19 +206,19 @@ public sealed class ShipSpellService : IDisposable
         {
             foreach (CreatureClassInfo info in caster.Classes)
             {
+                if (PreparedCasterClasses.Contains(info.Class.ClassType))
+                {
+                    MemorizedSpellSlot? slot = ReadySlot(info, spell);
+                    if (slot != null)
+                        return SpellCastTransaction.Execute(() => slot.IsReady = false, () => slot.IsReady = true,
+                            () => CastWithCooldown(player, caster, spell, target));
+                    continue;
+                }
 #pragma warning disable CS0618
                 byte level = spell.GetSpellLevelForClass(info.Class);
 #pragma warning restore CS0618
                 if (level == 255) continue;
-                if (PreparedCasterClasses.Contains(info.Class.ClassType))
-                {
-                    MemorizedSpellSlot? slot = info.GetMemorizedSpellSlots(level)
-                        .FirstOrDefault(s => s.IsPopulated && s.IsReady && s.MetaMagic == MetaMagic.None && s.Spell.Id == spell.Id);
-                    if (slot != null)
-                        return SpellCastTransaction.Execute(() => slot.IsReady = false, () => slot.IsReady = true,
-                            () => CastWithCooldown(player, caster, spell, target));
-                }
-                else if (SpontaneousCasterClasses.Contains(info.Class.ClassType) && KnowsSpell(info, spell))
+                if (SpontaneousCasterClasses.Contains(info.Class.ClassType) && KnowsSpell(info, spell))
                 {
                     byte uses = info.GetRemainingSpellSlots(level);
                     if (uses == 0) continue;
@@ -266,36 +268,15 @@ public sealed class ShipSpellService : IDisposable
     /// </summary>
     private static bool HasMemorizedSpell(
         CreatureClassInfo classInfo,
-        NwSpell spell)
+        NwSpell spell) => ReadySlot(classInfo, spell) != null;
+
+    // Looks at every spell level: a domain can give a cleric a spell that is not on the cleric list, or at another level.
+    private static MemorizedSpellSlot? ReadySlot(CreatureClassInfo info, NwSpell spell)
     {
-#pragma warning disable CS0618
-
-        byte spellLevel =
-            spell.GetSpellLevelForClass(
-                classInfo.Class);
-
-#pragma warning restore CS0618
-
-        if (spellLevel == 255)
-            return false;
-
-        foreach (MemorizedSpellSlot slot in
-                 classInfo.GetMemorizedSpellSlots(
-                     spellLevel))
-        {
-            if (!slot.IsPopulated)
-                continue;
-
-            if (!slot.IsReady || slot.MetaMagic != MetaMagic.None)
-                continue;
-
-            if (slot.Spell.Id != spell.Id)
-                continue;
-
-            return true;
-        }
-
-        return false;
+        for (byte level = 0; level <= 9; level++)
+            if (info.GetMemorizedSpellSlots(level).FirstOrDefault(s => s.IsPopulated && s.IsReady &&
+                    s.MetaMagic == MetaMagic.None && s.Spell.Id == spell.Id) is { } slot) return slot;
+        return null;
     }
     public bool ConsumeMemorizedSpell(
         NwCreature caster,

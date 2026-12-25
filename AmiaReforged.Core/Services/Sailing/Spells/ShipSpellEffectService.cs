@@ -82,6 +82,9 @@ public sealed class ShipSpellEffectService
         if (reason == null && !caster.IsDMAvatar && caster.Area?.GetObjectVariable<LocalVariableInt>("NoCasting").Value == 1)
             reason = "NoCasting area restriction";
         if (reason == null) return true;
+        if (definition.EffectType == ShipSpellEffectType.Repair && source != null &&
+            ShipSpellCastRules.RepairRefusal(CutterRentalFleet.IsCutter(source), source.Hull, source.MaximumHull) is { } refusal)
+            player.SendServerMessage(refusal);
         Log.Warn("Ship spell validation rejected: player={0}, spell={1}, source={2}, target={3}, reason={4}.",
             player.PlayerName, spell.Id, source?.ShipId, selectedTarget?.ShipId, reason);
         return false;
@@ -93,12 +96,15 @@ public sealed class ShipSpellEffectService
 
     private string? DefinitionRejection(ShipState? source, ShipSpellEffectDefinition definition, ShipState? selectedTarget)
     {
-        if (!_registry.IsCurrent(source) || !ShipActionRules.IsActive(source) || source!.IsDisabled) return "source inactive/unregistered/disabled";
+        if (!_registry.IsCurrent(source) || !ShipActionRules.IsActive(source)) return "source inactive/unregistered";
+        // A ship at 0 hull may still cast: its crew can fight on or mend it.
+        if (definition.EffectType == ShipSpellEffectType.Repair &&
+            ShipSpellCastRules.RepairRefusal(CutterRentalFleet.IsCutter(source!), source!.Hull, source.MaximumHull) is { } refusal) return refusal;
         if (definition.RequiresEnemyTarget || definition.RequiresEncounter)
         {
-            if (!_registry.IsCurrent(selectedTarget) || !ShipActionRules.CanInteract(source, selectedTarget) ||
-                selectedTarget!.IsDisabled || !_shipEncounterService.IsInEncounter(source, selectedTarget)) return "target missing/inactive/outside encounter";
-            if (definition.MaxRange > 0 && ShipActionRules.Distance(source, selectedTarget) > definition.MaxRange) return "target outside spell range";
+            if (!_registry.IsCurrent(selectedTarget) || !ShipActionRules.CanInteract(source!, selectedTarget) ||
+                selectedTarget!.IsDisabled || !_shipEncounterService.IsInEncounter(source!, selectedTarget)) return "target missing/inactive/outside encounter";
+            if (definition.MaxRange > 0 && ShipActionRules.Distance(source!, selectedTarget) > definition.MaxRange) return "target outside spell range";
         }
         return null;
     }
@@ -120,6 +126,26 @@ public sealed class ShipSpellEffectService
         if (definition.EffectType != ShipSpellEffectType.Movement || DefinitionRejection(source, definition, null) != null) return false;
         _shipSpellEffectStateService.ApplySpeedBoost(source, definition.DisplayName,
             (definition.SpeedMultiplier - 1f) * 100f, definition.Duration);
+        return true;
+    }
+
+    private bool ApplyControlSpell(ShipState source, ShipState? target, ShipSpellEffectDefinition definition)
+    {
+        if (definition.EffectType != ShipSpellEffectType.Control || DefinitionRejection(source, definition, target) != null) return false;
+        // Casting it again restarts the time; two casters do not slow a ship twice.
+        _shipSpellEffectStateService.ApplySpeedBoost(target!, definition.DisplayName, (definition.SpeedMultiplier - 1f) * 100f, definition.Duration);
+        _shipSpellVfxService.PlayImpact(target!, definition);
+        return true;
+    }
+
+    private bool ApplyOwnShipSpell(ShipState source, ShipSpellEffectDefinition definition, out int repaired)
+    {
+        repaired = 0;
+        if (!definition.AidsOwnShip || DefinitionRejection(source, definition, null) != null) return false;
+        if (definition.EffectType == ShipSpellEffectType.Repair) repaired = source.RepairHull(definition.HullRepair);
+        else source.WardHull(definition.HullWard, DateTime.UtcNow + definition.Duration);
+        _shipSpellVfxService.PlayImpact(source, definition);
+        Log.Info("Ship aid spell: spell={0}, ship={1}, repaired={2}, hull={3}.", definition.SpellId, source.ShipId, repaired, source.Hull);
         return true;
     }
 
@@ -173,9 +199,7 @@ public sealed class ShipSpellEffectService
                      selectedTarget);
                 }
 
-                if (spell.Id == (int)Spell.MagicMissile) return ProcessMagicMissile(player, caster, definition, selectedTarget);
-
-                return false;
+                return ProcessAttackSpell(player, caster, definition, selectedTarget);
 
             case ShipSpellEffectType.Movement:
 
@@ -189,14 +213,13 @@ public sealed class ShipSpellEffectService
                 return false;
 
             case ShipSpellEffectType.Defensive:
+            case ShipSpellEffectType.Repair:
+
+                return ProcessOwnShipSpell(player, definition);
+
             case ShipSpellEffectType.Control:
 
-                Log.Debug(
-                    $"Sailing spell type " +
-                    $"'{definition.EffectType}' " +
-                    $"has no processor yet.");
-
-                return false;
+                return ProcessControlSpell(player, caster, definition, selectedTarget);
 
             default:
 
@@ -514,30 +537,67 @@ public sealed class ShipSpellEffectService
         return true;
     }
     // -------------------------------------------------------------
-    // Magic Missile
+    // Magic Missile and the cleric and druid spells
     // -------------------------------------------------------------
 
-    private bool ProcessMagicMissile(NwPlayer player, NwCreature caster, ShipSpellEffectDefinition definition, ShipState? target)
+    private ShipState? SourceShip(NwPlayer player) =>
+        _physicalShipService.GetShipForPlayer(player.PlayerName) is { } name ? _registry.GetShip(name) : null;
+
+    private void TellCrew(ShipState ship, string message, string window)
+    {
+        var aboard = _physicalShipService.GetPlayersAboard(ship.ShipName);
+        foreach (NwPlayer crew in NwModule.Instance.Players.Where(p => p.IsValid && aboard.Contains(p.PlayerName)))
+        {
+            crew.SendServerMessage(message);
+            _sailingNuiService.ShowCombatMessage(crew, window);
+        }
+    }
+
+    private bool ProcessOwnShipSpell(NwPlayer player, ShipSpellEffectDefinition definition)
+    {
+        ShipState? ship = SourceShip(player);
+        if (ship == null || !ApplyOwnShipSpell(ship, definition, out int repaired)) return false;
+        string title = $"✨ {definition.DisplayName.ToUpperInvariant()}";
+        if (definition.EffectType == ShipSpellEffectType.Repair)
+        {
+            _ = _shipStatePersistenceService.SaveState(ship);
+            TellCrew(ship, $"{definition.DisplayName} mends the {ship.ShipName}: {repaired} hull restored.",
+                $"{title}\nHull: {ship.Hull}/{ship.MaximumHull}");
+        }
+        else TellCrew(ship, $"{definition.DisplayName} shields the {ship.ShipName}: each hit does {definition.HullWard} less damage for {definition.Duration.TotalSeconds:0} seconds.",
+            $"{title}\nEach hit: -{definition.HullWard} damage\nDuration: {definition.Duration.TotalSeconds:0} seconds");
+        return true;
+    }
+
+    private bool ProcessControlSpell(NwPlayer player, NwCreature caster, ShipSpellEffectDefinition definition, ShipState? target)
+    {
+        ShipState? source = SourceShip(player);
+        if (source == null || target == null || !ApplyControlSpell(source, target, definition)) return false;
+        ShipSpellDeckVfx.Attack(definition.SpellId, caster, source, target);
+        string effect = $"Speed: {definition.SpeedMultiplier * 100:0}%\nDuration: {definition.Duration.TotalSeconds:0} seconds";
+        string title = $"🌿 {definition.DisplayName.ToUpperInvariant()}";
+        player.SendServerMessage($"Kelp grips the {target.ShipName}, slowing it for {definition.Duration.TotalSeconds:0} seconds.");
+        _sailingNuiService.ShowCombatMessage(player, $"{title}\n{target.ShipName}\n{effect}");
+        TellCrew(target, $"Kelp grips the {target.ShipName}, slowing it for {definition.Duration.TotalSeconds:0} seconds.", $"{title}\n{effect}");
+        return true;
+    }
+
+    private bool ProcessAttackSpell(NwPlayer player, NwCreature caster, ShipSpellEffectDefinition definition, ShipState? target)
     {
         // Range, encounter and target were checked by CanProcessSpell, and ApplyHullSpell checks them again.
-        string? shipName = _physicalShipService.GetShipForPlayer(player.PlayerName);
-        ShipState? source = shipName == null ? null : _registry.GetShip(shipName);
+        ShipState? source = SourceShip(player);
         if (source == null || target == null) return false;
         int previousHull = target.Hull;
-        if (!ApplyHullSpell(source, target, definition, _shipSpellVfxService.PlayMagicMissile, out int damage)) return false;
-        ShipSpellDeckVfx.MagicMissile(caster, source, target); // Seen on the caster's own deck.
+        if (!ApplyHullSpell(source, target, definition, ship => _shipSpellVfxService.PlayImpact(ship, definition), out int damage)) return false;
+        ShipSpellDeckVfx.Attack(definition.SpellId, caster, source, target); // Seen on the caster's own deck.
         if (target.Hull <= 0) target.Underway = false;
         _ = _shipStatePersistenceService.SaveState(target);
 
         string hull = $"{target.ShipName}\nHull: {previousHull}/{target.MaximumHull} → {target.Hull}/{target.MaximumHull}";
-        player.SendServerMessage($"Your Magic Missiles strike the {target.ShipName} for {damage} hull damage.");
-        _sailingNuiService.ShowCombatMessage(player, $"✨ MAGIC MISSILE\n{hull}");
-        var aboard = _physicalShipService.GetPlayersAboard(target.ShipName);
-        foreach (NwPlayer crew in NwModule.Instance.Players.Where(p => p.IsValid && aboard.Contains(p.PlayerName)))
-        {
-            crew.SendServerMessage($"The {target.ShipName} is struck by Magic Missiles for {damage} hull damage.");
-            _sailingNuiService.ShowCombatMessage(crew, $"✨ MAGIC MISSILE IMPACT\n{hull}");
-        }
+        string title = $"✨ {definition.DisplayName.ToUpperInvariant()}";
+        player.SendServerMessage($"Your {definition.DisplayName} strikes the {target.ShipName} for {damage} hull damage.");
+        _sailingNuiService.ShowCombatMessage(player, $"{title}\n{hull}");
+        TellCrew(target, $"The {target.ShipName} is struck by {definition.DisplayName} for {damage} hull damage.", $"{title} IMPACT\n{hull}");
         return true;
     }
     // -------------------------------------------------------------

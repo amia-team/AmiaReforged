@@ -59,6 +59,7 @@ static class ShipMagicChecks
                 "An NPC without an interior uses its real representation; absent resources never invent a location.");
             var bindings = new[] { ((int)Anvil.API.Spell.Fireball, (string?)"shared_impact"),
                 ((int)Anvil.API.Spell.LightningBolt, (string?)"shared_impact"), ((int)Anvil.API.Spell.MagicMissile, (string?)"shared_impact"), ((int)Anvil.API.Spell.GustOfWind, (string?)"gust_impact") };
+            bindings = [.. bindings, .. ShipSpellDefinitions.All.Keys.Except(bindings.Select(b => b.Item1)).Select(id => (id, (string?)"shared_impact"))];
             initialize.Invoke(dispatcher, [bindings]); initialize.Invoke(dispatcher, [bindings]);
             check(dispatcher.ExecutionOrder < 0, "The actual sailing dispatcher precedes Anvil's ordinary script factory.");
             check(dispatcher.ExecuteScript("unrelated_script", 0) == Anvil.Services.ScriptHandleResult.NotHandled,
@@ -73,10 +74,11 @@ static class ShipMagicChecks
             {
                 if (definition.EffectType == ShipSpellEffectType.Movement) return (bool)movement.Invoke(effects, [source, definition])!;
                 Action<ShipState> impact = definition.SpellId == (int)Anvil.API.Spell.Fireball ? vfx.PlayFireball :
-                    definition.SpellId == (int)Anvil.API.Spell.MagicMissile ? vfx.PlayMagicMissile : vfx.PlayLightningBolt;
+                    definition.SpellId == (int)Anvil.API.Spell.LightningBolt ? vfx.PlayLightningBolt : ship => vfx.PlayImpact(ship, definition);
                 object?[] args = [source, selected, definition, impact, 0];
                 bool result = (bool)damage.Invoke(effects, args)!;
-                if (result) check((int)args[4]! == (definition.SpellId == (int)Anvil.API.Spell.MagicMissile ? 5 : 10), "Actual offensive application deals 10 hull damage, or 5 for Magic Missile.");
+                if (result) check((int)args[4]! == (Anvil.API.Spell)definition.SpellId switch { Anvil.API.Spell.MagicMissile => 5, Anvil.API.Spell.FlameStrike => 15, Anvil.API.Spell.Crumble => 20, _ => 10 },
+                    "Each attack spell deals its own hull damage.");
                 return result;
             }
             bool Complete(ShipSpellEffectDefinition definition, Anvil.API.ClassType? castingClass) =>
@@ -87,11 +89,15 @@ static class ShipMagicChecks
                 (Anvil.Services.ScriptHandleResult)route.Invoke(dispatcher, [definition.SpellId == (int)Anvil.API.Spell.GustOfWind ? "gust_impact" : "shared_impact",
                     definition.SpellId, aboard, process])!;
 
-            foreach (var spell in new[] { Anvil.API.Spell.Fireball, Anvil.API.Spell.LightningBolt, Anvil.API.Spell.MagicMissile })
-            foreach (var castingClass in new[] { Anvil.API.ClassType.Wizard, Anvil.API.ClassType.Sorcerer })
+            Anvil.API.ClassType[] arcane = [Anvil.API.ClassType.Wizard, Anvil.API.ClassType.Sorcerer], divine = [Anvil.API.ClassType.Cleric, Anvil.API.ClassType.Druid];
+            foreach (var (spell, left, shown, classes) in new[] {
+                (Anvil.API.Spell.Fireball, 90, Anvil.API.VfxType.ImpFlameM, arcane), (Anvil.API.Spell.LightningBolt, 90, Anvil.API.VfxType.ImpLightningM, arcane),
+                (Anvil.API.Spell.MagicMissile, 95, Anvil.API.VfxType.ImpMagblue, arcane), (Anvil.API.Spell.SearingLight, 90, Anvil.API.VfxType.ImpSunstrike, divine),
+                (Anvil.API.Spell.CallLightning, 90, Anvil.API.VfxType.ImpLightningM, divine), (Anvil.API.Spell.FlameStrike, 85, Anvil.API.VfxType.ImpDivineStrikeFire, divine),
+                (Anvil.API.Spell.Crumble, 80, Anvil.API.VfxType.ImpDustExplosion, divine) })
+            foreach (var castingClass in classes)
             {
                 var definition = ShipSpellDefinitions.All[(int)spell]; target.Hull = 100; int paid = 1;
-                int left = spell == Anvil.API.Spell.MagicMissile ? 95 : 90;
                 int beforeVfx = emitted.Count, beforeAnimation = animations.Count;
                 var selected = selection.GetSelected("caster", source, registry.GetShips());
                 check(selected == target && Begin(definition, selected), "Registered aboard caster captures the actual Combat-selected NPC target.");
@@ -99,8 +105,7 @@ static class ShipMagicChecks
                 check(Dispatch(definition, () => Complete(definition, castingClass)) == Anvil.Services.ScriptHandleResult.Handled &&
                     target.Hull == left && paid == 0, $"{spell}/{castingClass}: dispatch reaches damage without a second native resource debit.");
                 check(emitted.Count == beforeVfx + 1 && emitted[^1].Ship == target &&
-                    emitted[^1].Effect == (spell == Anvil.API.Spell.Fireball ? Anvil.API.VfxType.ImpFlameM :
-                        spell == Anvil.API.Spell.MagicMissile ? Anvil.API.VfxType.ImpMagblue : Anvil.API.VfxType.ImpLightningM),
+                    emitted[^1].Effect == shown,
                     "Offensive damage invokes the actual VFX service for the exact targeted NPC, including NPCs without deck assets.");
                 check(animations.Count == beforeAnimation + 1 && animations[^1] == (NWN.Core.NWScript.ANIMATION_LOOPING_CONJURE1, 1f, 2f),
                     "Authorized impact invokes one assigned conjure animation with the unchanged native parameters.");
@@ -151,6 +156,36 @@ static class ShipMagicChecks
                     "Explicit effect rejection restores a Combat resource reservation.");
                 target.X = 10;
             }
+            // Divine spells: entangle, repairs and shields, and casting from a ship at 0 hull.
+            var control = typeof(ShipSpellEffectService).GetMethod("ApplyControlSpell", Private)!;
+            var aid = typeof(ShipSpellEffectService).GetMethod("ApplyOwnShipSpell", Private)!;
+            ShipSpellEffectDefinition Spell(Anvil.API.Spell id) => ShipSpellDefinitions.All[(int)id];
+            var entangle = Spell(Anvil.API.Spell.Entangle); target.Hull = 100;
+            bool Slow() => (bool)control.Invoke(effects, [source, target, entangle])!;
+            check(Begin(entangle, target) && Dispatch(entangle, () => Complete(entangle, Anvil.API.ClassType.Druid)) == Anvil.Services.ScriptHandleResult.Handled &&
+                Slow() && effectState.GetMovementMultiplier(target) == 0.5f && target.Hull == 100 && emitted[^1] == (target, entangle.ImpactVfx),
+                "Entangle halves the target's speed without hull damage; casting it again does not slow it twice.");
+            check(!Begin(entangle, null), "Entangle needs a target.");
+            (bool Done, int Repaired) Aid(Anvil.API.Spell id) { object?[] args = [source, Spell(id), 0]; return ((bool)aid.Invoke(effects, args)!, (int)args[2]!); }
+            source.Hull = 0;
+            check(Begin(Spell(Anvil.API.Spell.CureSeriousWounds), null) && Aid(Anvil.API.Spell.CureSeriousWounds) == (true, 10) && source.Hull == 10 && !source.IsDisabled &&
+                emitted[^1].Ship == source, "Cure Serious Wounds brings a ship back from 0 hull and shows on its own deck.");
+            check(Aid(Anvil.API.Spell.Regenerate) == (true, 30) && source.Hull == 40, "Regenerate restores 30 hull.");
+            source.Hull = 85; check(Aid(Anvil.API.Spell.Regenerate) == (true, 15) && source.Hull == 100, "A repair stops at full hull.");
+            check(Aid(Anvil.API.Spell.CureSeriousWounds) == (false, 0) && !Begin(Spell(Anvil.API.Spell.CureSeriousWounds), null), "An undamaged hull refuses the spell instead of wasting it.");
+            source.Hull = 0;
+            check(ShipSpellDefinitions.All.Values.All(d => Begin(d, target)), "Every ship spell can be cast from a ship at 0 hull.");
+            target.Hull = 0; check(!Begin(fire, target) && !Begin(entangle, target), "A ship already at 0 hull is not a target."); target.Hull = 100;
+            source.DefinitionId = CutterRentalFleet.DefinitionId; source.Hull = 50;
+            check(Aid(Anvil.API.Spell.Regenerate) == (false, 0) && source.Hull == 50 && Aid(Anvil.API.Spell.Barkskin).Done, "Rental cutters refuse repair spells but can be shielded.");
+            source.DefinitionId = null; source.WardHull(0, default); source.Hull = 100;
+            check(Aid(Anvil.API.Spell.ShieldOfFaith).Done && Aid(Anvil.API.Spell.Barkskin).Done && source.ApplyHullDamage(15) == 10 && source.ApplyHullDamage(3) == 1 && source.Hull == 89,
+                "A shield takes 5 off every hit, never below 1, and two shields do not stack.");
+            source.WardHull(5, DateTime.UtcNow.AddSeconds(-1)); check(source.ApplyHullDamage(15) == 15, "An expired shield does nothing."); source.Hull = 100;
+            check(ShipSpellCastRules.IsOrdinaryCast(1, 1, true) && ShipSpellCastRules.IsOrdinaryCast(1, 2, true) && !ShipSpellCastRules.IsOrdinaryCast(1, null, true) &&
+                ShipSpellDefinitions.All.Values.Where(d => d.AidsOwnShip).Select(d => (Anvil.API.Spell)d.SpellId).ToHashSet().SetEquals([Anvil.API.Spell.CureSeriousWounds,
+                    Anvil.API.Spell.Regenerate, Anvil.API.Spell.ShieldOfFaith, Anvil.API.Spell.Barkskin]),
+                "Repairs and shields aimed at any creature, the caster included, are ordinary; aimed at an object they are ship spells.");
             // Deck fireball and lightning bolt: the bow faces east on every deck, bearings run counterclockwise (port is north).
             var deckSpot = new System.Numerics.Vector3(42, 42, 3);
             ShipState Sailing(Heading heading) => new() { ShipId = "f", ShipName = "f", DeckAreaResRef = "deck", AreaResRef = "ship_ocean1", X = 100, Y = 100, Heading = heading };

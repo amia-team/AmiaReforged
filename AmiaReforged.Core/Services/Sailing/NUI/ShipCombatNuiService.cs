@@ -336,13 +336,14 @@ public sealed class ShipCombatNuiService : IDisposable
                         Button(
                             buttonText,
                             $"ship_spell_{definition.SpellId}");
+                    spellButton.Width = 225.0f; // Two to a row, so long spell names fit.
 
                     currentRow.Children.Add(
                         spellButton);
 
                     buttonsInRow++;
 
-                    if (buttonsInRow >= 3)
+                    if (buttonsInRow >= 2)
                     {
                         spellColumn.Children.Add(
                             currentRow);

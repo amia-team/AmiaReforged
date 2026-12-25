@@ -144,8 +144,17 @@ public class ShipState
         DestinationAreaResRef = null;
     }
 
+    // A shield spell. Not saved; it lasts a minute at most.
+    private int _hullWard;
+    private DateTime _hullWardUntil;
+
+    /// <summary>Takes <paramref name="amount"/> off every hit until the given UTC time. A new ward replaces the old one.</summary>
+    public void WardHull(int amount, DateTime until) => (_hullWard, _hullWardUntil) = (Math.Max(0, amount), until);
+
+    /// <summary>Damage from weapons and spells. A ward reduces it, but a hit always does at least 1.</summary>
     public int ApplyHullDamage(int amount)
     {
+        if (amount > 0 && DateTime.UtcNow < _hullWardUntil) amount = Math.Max(1, amount - _hullWard);
         int damage = Math.Min(Math.Max(amount, 0), Hull);
         Hull -= damage;
         return damage;

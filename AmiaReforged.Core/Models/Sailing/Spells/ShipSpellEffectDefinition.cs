@@ -1,3 +1,5 @@
+using Anvil.API;
+
 namespace AmiaReforged.Core.Models.Sailing;
 
 public sealed class ShipSpellEffectDefinition
@@ -21,6 +23,18 @@ public sealed class ShipSpellEffectDefinition
     /// Amount of hull damage dealt by the spell.
     /// </summary>
     public int HullDamage { get; init; }
+
+    /// <summary>Hull restored to the caster's own ship.</summary>
+    public int HullRepair { get; init; }
+
+    /// <summary>Damage taken off each hit on the caster's own ship for <see cref="Duration"/>.</summary>
+    public int HullWard { get; init; }
+
+    /// <summary>Shown on the deck of the ship the spell affects.</summary>
+    public VfxType ImpactVfx { get; init; }
+
+    /// <summary>Repairs and shields. Aimed at any creature, the caster included, these are the ordinary spell.</summary>
+    public bool AidsOwnShip => EffectType is ShipSpellEffectType.Repair or ShipSpellEffectType.Defensive;
 
     /// <summary>
     /// Maximum distance at which the spell can affect

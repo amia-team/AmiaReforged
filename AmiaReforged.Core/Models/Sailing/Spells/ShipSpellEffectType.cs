@@ -5,5 +5,6 @@ public enum ShipSpellEffectType
     Offensive,
     Defensive,
     Movement,
-    Control
+    Control,
+    Repair
 }

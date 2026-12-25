@@ -50,7 +50,8 @@ public sealed class ShipSpellVfxService
             VfxType.ImpLightningM);
     }
 
-    public void PlayMagicMissile(ShipState targetShip) => _impact(targetShip, VfxType.ImpMagblue);
+    /// <summary>The definition's own effect, on the deck of the ship the spell affects.</summary>
+    public void PlayImpact(ShipState ship, ShipSpellEffectDefinition definition) => _impact(ship, definition.ImpactVfx);
 
 
     // -------------------------------------------------------------

@@ -48,6 +48,7 @@ public static class ShipSpellDefinitions
                         EffectType =
                             ShipSpellEffectType.Offensive,
                         HullDamage = 5,
+                        ImpactVfx = VfxType.ImpMagblue,
                         MaxRange = 20.0f,
                         RequiresEnemyTarget = true,
                         RequiresEncounter = true
@@ -68,6 +69,40 @@ public static class ShipSpellDefinitions
                         RequiresEnemyTarget = false,
                         RequiresEncounter = false
                     }
-                }
+                },
+
+                // Cleric and druid spells. Other classes with the spell on their list may use it too.
+                { (int)Spell.SearingLight, Attack(Spell.SearingLight, "Searing Light", 10, 25, VfxType.ImpSunstrike) },
+                { (int)Spell.CallLightning, Attack(Spell.CallLightning, "Call Lightning", 10, 25, VfxType.ImpLightningM) },
+                { (int)Spell.FlameStrike, Attack(Spell.FlameStrike, "Flame Strike", 15, 20, VfxType.ImpDivineStrikeFire) },
+                { (int)Spell.Crumble, Attack(Spell.Crumble, "Crumble", 20, 20, VfxType.ImpDustExplosion) },
+                {
+                    (int)Spell.Entangle,
+                    new ShipSpellEffectDefinition
+                    {
+                        SpellId = (int)Spell.Entangle, DisplayName = "Entangle", EffectType = ShipSpellEffectType.Control,
+                        SpeedMultiplier = 0.5f, Duration = TimeSpan.FromSeconds(30), MaxRange = 20,
+                        ImpactVfx = VfxType.FnfGasExplosionNature, RequiresEnemyTarget = true, RequiresEncounter = true
+                    }
+                },
+                { (int)Spell.CureSeriousWounds, Repair(Spell.CureSeriousWounds, "Cure Serious Wounds", 10, VfxType.ImpHealingM) },
+                { (int)Spell.Regenerate, Repair(Spell.Regenerate, "Regenerate", 30, VfxType.ImpHealingX) },
+                { (int)Spell.ShieldOfFaith, Ward(Spell.ShieldOfFaith, "Shield of Faith", VfxType.ImpAcBonus) },
+                { (int)Spell.Barkskin, Ward(Spell.Barkskin, "Barkskin", VfxType.ImpHeadNature) }
             };
+
+    private static ShipSpellEffectDefinition Attack(Spell spell, string name, int damage, float range, VfxType impact) => new()
+    {
+        SpellId = (int)spell, DisplayName = name, EffectType = ShipSpellEffectType.Offensive, HullDamage = damage,
+        MaxRange = range, ImpactVfx = impact, RequiresEnemyTarget = true, RequiresEncounter = true
+    };
+
+    private static ShipSpellEffectDefinition Repair(Spell spell, string name, int hull, VfxType impact) => new()
+    { SpellId = (int)spell, DisplayName = name, EffectType = ShipSpellEffectType.Repair, HullRepair = hull, ImpactVfx = impact };
+
+    private static ShipSpellEffectDefinition Ward(Spell spell, string name, VfxType impact) => new()
+    {
+        SpellId = (int)spell, DisplayName = name, EffectType = ShipSpellEffectType.Defensive, HullWard = 5,
+        Duration = TimeSpan.FromSeconds(60), ImpactVfx = impact
+    };
 }

@@ -57,7 +57,7 @@ public sealed class ShipNativeSpellDispatcher : IScriptDispatcher
             if (impact.Spell == null || impact.Item != null || impact.Caster is not NwCreature caster ||
                 !caster.IsPlayerControlled(out NwPlayer? player)) return ScriptHandleResult.NotHandled;
             // Aimed at a raider or monster on deck: the ordinary spell script runs, as it does ashore.
-            if (ShipSpellService.IsOrdinaryCast(caster, impact.TargetObject)) return ScriptHandleResult.NotHandled;
+            if (ShipSpellService.IsOrdinaryCast(caster, impact.Spell, impact.TargetObject)) return ScriptHandleResult.NotHandled;
             bool aboard = _spells.TryGetNativeSource(player, out _);
             Log.Info("Ship spell dispatch: script={0}, self={1}, spell={2}, player={3}, aboard={4}.",
                 scriptName, oidSelf, impact.Spell.Id, player.PlayerName, aboard);
