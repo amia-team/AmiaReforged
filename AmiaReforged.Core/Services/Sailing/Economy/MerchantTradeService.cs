@@ -8,12 +8,12 @@ public sealed class MerchantTradeService(MaritimeLedgerService ledger, MaritimeO
     ShipRegistryService registry, PhysicalShipService physical, ShipAccessService access, IslandService islands, ShipCrewService crew)
 {
     public int MaximumQuantity => options.MaximumQuantity;
-    /// <summary>A copy of the economy with stock and port gold brought up to date, so displayed prices match what a trade charges.</summary>
+    /// <summary>A copy of the markets (nothing else) with stock and port gold brought up to date, so displayed prices match what a trade charges.</summary>
     public MaritimeEconomyState State
     {
         get
         {
-            var state = ledger.Snapshot();
+            var state = ledger.MarketSnapshot();
             foreach (var market in state.Markets.Values) MaritimeMarketEngine.Adjust(market, DateTime.UtcNow, options.MarketAdjustmentSeconds);
             return state;
         }
@@ -45,13 +45,13 @@ public sealed class MerchantTradeService(MaritimeLedgerService ledger, MaritimeO
         return string.Join(" | ", market.Goods.OrderBy(p => p.Key).Select(p =>
         { var price = MaritimeMarketEngine.Prices(p.Value); return $"{p.Key}: buy {price.Buy}, sell {price.Sell}, port stock {p.Value.Stock}"; }));
     }
-    public string? MarketForIsland(string islandId) => State.Markets.Values.SingleOrDefault(m => m.IslandId == islandId)?.PortId;
+    public string? MarketForIsland(string islandId) => ledger.MarketOnIsland(islandId);
     public bool AtMarket(ShipState source, string port, NwPlayer player)
     {
         if (!registry.IsCurrent(source) || source.IsInitializing || source.IsDocking || source.IsDisabled ||
             !access.CanCommand(source, player) || !player.IsValid || player.LoginCreature != player.ControlledCreature) return false;
-        if (!State.Markets.TryGetValue(port, out var market)) return false;
-        var island = islands.GetIslands().SingleOrDefault(i => i.Id == market.IslandId);
+        if (ledger.IslandOfMarket(port) is not { } islandId) return false;
+        var island = islands.GetIslands().SingleOrDefault(i => i.Id == islandId);
         if (island == null) return false;
         if (source.IsStored) return source.StoredPortId == island.Id &&
             string.Equals(player.ControlledCreature?.Area?.ResRef, island.LandingArea, StringComparison.OrdinalIgnoreCase);
@@ -62,7 +62,7 @@ public sealed class MerchantTradeService(MaritimeLedgerService ledger, MaritimeO
         player.IsValid && player.LoginCreature is { IsValid: true, IsLoginPlayerCharacter: true } && player.LoginCreature == player.ControlledCreature &&
         registry.IsCurrent(source) && registry.IsCurrent(merchant) && ShipActionRules.CanTrade(source, merchant, port) &&
         source.HelmsmanPCKey == player.PlayerName && physical.IsPlayerPresent(source.ShipName, player) &&
-        crew.GetRole(source.ShipName, player.PlayerName) == ShipCrewRole.Captain && access.CanCommand(source, player) && State.Markets.ContainsKey(port);
+        crew.GetRole(source.ShipName, player.PlayerName) == ShipCrewRole.Captain && access.CanCommand(source, player) && ledger.IslandOfMarket(port) != null;
     public async Task<MaritimeResult> PlayerTradeAsync(NwPlayer player, ShipState source, ShipState? merchant,
         string port, string item, int quantity, bool buys)
     {

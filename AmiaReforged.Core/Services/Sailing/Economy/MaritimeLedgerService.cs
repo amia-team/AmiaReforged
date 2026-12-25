@@ -29,6 +29,15 @@ public sealed class MaritimeLedgerService
     { _persistence = persistence; _files = files; _factory = factory; _options = options; }
     internal void InitializeModule() => _main = async () => { await NwTask.SwitchToMainThread(); };
     public MaritimeEconomyState Snapshot() => MaritimeMarketEngine.Copy(_state);
+    // Narrow reads, so windows and range checks do not copy the whole economy.
+    /// <summary>A copy of the markets only: no rentals, vessels or payments.</summary>
+    public MaritimeEconomyState MarketSnapshot() => new() { Revision = _state.Revision, Markets = MaritimeMarketEngine.Copy(_state.Markets) };
+    public string? IslandOfMarket(string port) => _state.Markets.GetValueOrDefault(port)?.IslandId;
+    public string? MarketOnIsland(string islandId) => _state.Markets.Values.SingleOrDefault(m => m.IslandId == islandId)?.PortId;
+    public ShipRentalRecord[] OpenRentals(string account) => _state.Rentals
+        .Where(r => r.RenterAccount == account && MaritimeMarketEngine.IsOpen(r.Status)).Select(MaritimeMarketEngine.Copy).ToArray();
+    /// <summary>How long a trade, rental return or other request waits for another save to finish before giving up.</summary>
+    public TimeSpan GateWait { get; set; } = TimeSpan.FromSeconds(3);
 
     public async Task InitializeAsync(ShipRegistryService registry, IslandService? islands = null)
     {
@@ -159,13 +168,15 @@ public sealed class MaritimeLedgerService
         finally { await _main(); _gate.Release(); }
     }
     /// <param name="plan">Mutates an owned copy and returns the signed native gold delta. All validation belongs here.</param>
+    /// <param name="waitForGate">Wait as long as it takes for other saves, instead of up to GateWait.</param>
+    /// <param name="reserveShips">False leaves the ships usable while saving (fishing), so docking and courses are not refused.</param>
     public async Task<MaritimeResult> ExecuteAsync(IReadOnlyList<ShipState> ships,
         Func<MaritimeEconomyState, int> plan, Func<bool> validate, IMaritimeWallet? wallet = null,
-        string kind = "trade", string? rentalId = null, bool waitForGate = false)
+        string kind = "trade", string? rentalId = null, bool waitForGate = false, bool reserveShips = true)
     {
-        // Reject reentrant clicks immediately, rather than queueing a second purchase behind the first.
+        // Everything is checked again once the gate is ours. Repeated clicks are refused by the trade window itself.
         if (waitForGate) await _gate.WaitAsync();
-        else if (!await _gate.WaitAsync(0)) return MaritimeResult.Fail("Another maritime transaction is in progress. Please wait.");
+        else if (!await _gate.WaitAsync(GateWait)) return MaritimeResult.Fail("Another maritime transaction is in progress. Please wait.");
         MaritimeEconomyState? before = null;
         bool moneyAttempted = false, moneyApplied = false, published = false, durableStarted = false, shipsReserved = false;
         int paymentDelta = 0; string? receipt = null;
@@ -178,9 +189,9 @@ public sealed class MaritimeLedgerService
                 return MaritimeResult.Fail("Your last payment was interrupted. Log out and back in to settle it.");
             if (ships.Any(IsFrozen)) return MaritimeResult.Fail("This vessel has an unsettled rental payment.");
             if (!validate() || wallet is { IsValid: false } || ships.Any(s => s.IsEconomyBusy) || ships.Select(s => s.ShipId).Distinct().Count() != ships.Count) return MaritimeResult.Fail("This maritime interaction is no longer valid.");
-            foreach (var ship in ships) ship.IsEconomyBusy = true;
-            shipsReserved = true;
-            before = MaritimeMarketEngine.Copy(_state);
+            if (reserveShips) foreach (var ship in ships) ship.IsEconomyBusy = true;
+            shipsReserved = reserveShips;
+            before = _state; // Published states are replaced, never changed, so this needs no copy.
             var proposed = MaritimeMarketEngine.Copy(before);
             foreach (var ship in ships) proposed.Vessels[ship.ShipId] = MaritimeMarketEngine.Capture(ship);
             int delta = plan(proposed);
@@ -190,6 +201,7 @@ public sealed class MaritimeLedgerService
                 originalGold = wallet.Gold;
                 if (originalGold + delta is < 0 or > uint.MaxValue) throw new InvalidOperationException("Insufficient gold or character gold limit.");
             }
+            MaritimeMarketEngine.TrimRentals(proposed);
             proposed.Revision++;
             MaritimeMarketEngine.Validate(proposed);
             if (wallet != null && delta != 0)

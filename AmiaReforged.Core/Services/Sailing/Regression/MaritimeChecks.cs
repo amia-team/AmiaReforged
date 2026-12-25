@@ -48,6 +48,51 @@ static class MaritimeChecks
         public Task Initialize() => Ledger.InitializeAsync(Registry, new IslandService());
         public void Dispose() { if (System.IO.Directory.Exists(Directory)) System.IO.Directory.Delete(Directory, true); }
     }
+    /// <summary>Fishing holds nothing up, old rentals are trimmed, and movement saves are spaced out.</summary>
+    static async Task Performance(Action<bool, string> check)
+    {
+        using var f = new Fixture(); await f.Initialize();
+        var saving = new TaskCompletionSource(); var release = new TaskCompletionSource();
+        f.Ledger.SaveOverride = async s => { saving.TrySetResult(); await release.Task; await f.Files.SaveEconomy(s); };
+        Task<MaritimeResult> Catch() => f.Ledger.ExecuteAsync([f.Ship], s => { MaritimeMarketEngine.AddCargo(s.Vessels[f.Ship.ShipId], "marlin", 1); return 0; },
+            () => true, kind: "fishing", waitForGate: true, reserveShips: false);
+        var fish = Catch(); await saving.Task;
+        check(!f.Ship.IsEconomyBusy, "A catch being saved leaves its ship free to dock, set a course and be saved.");
+        var trade = f.Ledger.ExecuteAsync([f.Ship], s => { MaritimeMarketEngine.AddCargo(s.Vessels[f.Ship.ShipId], "timber", 2); return 0; }, () => true);
+        check(!trade.IsCompleted, "A trade made while a catch is saving waits instead of being refused.");
+        release.SetResult();
+        check((await fish).Success && (await trade).Success && f.Ship.Cargo.Single(c => c.ItemId == "marlin").Quantity == 1 &&
+            f.Ship.Cargo.Single(c => c.ItemId == "timber").Quantity == 2, "Both the catch and the trade are kept.");
+        f.Ledger.SaveOverride = null;
+
+        var start = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc); var state = f.Ledger.Snapshot();
+        ShipRentalRecord Old(int day, string ship, ShipRentalStatus status = ShipRentalStatus.Returned) => new() { ShipId = ship, RenterAccount = "a", PayerCharacter = "c",
+            PortId = "southport", Status = status, StartedAt = start.AddDays(day), ReturnedAt = start.AddDays(day) };
+        var oldOpen = Old(0, "open-ship", ShipRentalStatus.Active); var lastOfShip = Old(1, "rare-ship"); var unpaid = Old(2, "busy-ship");
+        state.Rentals.AddRange([oldOpen, lastOfShip, unpaid]);
+        for (int i = 0; i < 300; i++) state.Rentals.Add(Old(10 + i, "busy-ship"));
+        state.PendingMoney.Add(new() { Account = "a", Character = "c", Kind = "rental-return", ShipId = "busy-ship", RentalId = unpaid.RentalId, GoldDelta = 1, BeforeGold = 1, AfterGold = 2 });
+        var newest = state.Rentals.TakeLast(100).Select(r => r.RentalId).ToArray();
+        MaritimeMarketEngine.TrimRentals(state); MaritimeMarketEngine.Validate(state);
+        check(state.Rentals.Count == 103 && newest.All(id => state.Rentals.Any(r => r.RentalId == id)) &&
+            new[] { oldOpen, lastOfShip, unpaid }.All(state.Rentals.Contains),
+            "The newest 100 finished rentals are kept, plus open ones, unsettled ones and each ship's latest.");
+        MaritimeMarketEngine.TrimRentals(state); check(state.Rentals.Count == 103, "Trimming again removes nothing more.");
+        await f.Ledger.ExecuteAsync([f.Ship], s => { for (int i = 0; i < 150; i++) s.Rentals.Add(Old(i, "busy-ship")); return 0; }, () => true);
+        check(f.Ledger.Snapshot().Rentals.Count == 100, "Any economy change trims the saved record.");
+        check(f.Ledger.MarketSnapshot() is { Rentals.Count: 0, Vessels.Count: 0, Markets.Count: 2 } && f.Ledger.IslandOfMarket("driftwood") == "driftwood_isle" &&
+            f.Ledger.MarketOnIsland("driftwood_isle") == "driftwood" && f.Ledger.IslandOfMarket("nowhere") == null, "Trade windows and range checks read only the markets.");
+        f.Ledger.MarketSnapshot().Markets["southport"].Treasury = 1;
+        check(f.Ledger.Snapshot().Markets["southport"].Treasury != 1, "The market copy cannot change the live economy.");
+
+        var timer = new MovementSaveTimer(); var ship = f.Ship; int saves = 0;
+        for (int s = 0; s < 60; s++) { timer.Moved(ship, start.AddSeconds(s)); if (timer.TakeDue(ship, start.AddSeconds(s))) saves++; }
+        check(saves == 3, $"A minute of sailing saves every 15 seconds, not every second ({saves}).");
+        var stopped = start.AddMinutes(5); timer.TakeDue(ship, stopped); timer.Moved(ship, stopped);
+        check(!timer.TakeDue(ship, stopped.AddSeconds(14)), "Not before 15 seconds.");
+        ship.IsDocking = true; check(!timer.TakeDue(ship, stopped.AddSeconds(15)), "A ship that cannot be saved yet waits."); ship.IsDocking = false;
+        check(timer.TakeDue(ship, stopped.AddSeconds(16)) && !timer.TakeDue(ship, stopped.AddSeconds(60)), "A ship that has stopped still has its last position saved, once.");
+    }
     static ShipRentalRecord Agreement(Fixture f, Wallet wallet) => new() { ShipId = f.Ship.ShipId,
         RenterAccount = wallet.Account, PayerCharacter = wallet.Character, PortId = "southport", Fee = 100, Deposit = 200,
         DamageRate = 2, CheckoutHull = f.Ship.Hull, Status = ShipRentalStatus.CheckoutPending };
@@ -172,12 +217,13 @@ static class MaritimeChecks
             abortCommit: async () => { await rollback.Ledger.ExecuteAsync([rollback.Ship], s => ShipRentalRules.Cancel(s, reserved.RentalId, false, now), () => true); });
         check(!failedArrival && !moved && !committed && payer.Gold == 5000 && rollback.Ship.IsStored,
             "Missing/deferred destination never reaches payment preparation and cancels the uncharged reservation safely.");
-        using var concurrent = new Fixture(); await concurrent.Initialize(); var started = new TaskCompletionSource(); var unblock = new TaskCompletionSource();
+        using var concurrent = new Fixture(); await concurrent.Initialize(); concurrent.Ledger.GateWait = TimeSpan.FromMilliseconds(50); var started = new TaskCompletionSource(); var unblock = new TaskCompletionSource();
         concurrent.Ledger.SaveOverride = async s => { started.TrySetResult(); await unblock.Task; await concurrent.Files.SaveEconomy(s); };
         Task<MaritimeResult> first = Reserve(concurrent, Agreement(concurrent, new Wallet())); await started.Task;
         var second = await Reserve(concurrent, Agreement(concurrent, new Wallet { Account = "second" }));
-        check(!second.Success && concurrent.Ship.IsEconomyBusy, "Concurrent economic attempts fail immediately while the first durable reservation is pending.");
+        check(!second.Success && concurrent.Ship.IsEconomyBusy, "Concurrent economic attempts give up after a short wait while the first durable reservation is pending.");
         unblock.SetResult(); check((await first).Success && !concurrent.Ship.IsEconomyBusy, "Successful reservation releases the economic gate once.");
+        await Performance(check);
         // Economic rollback cleanup waits asynchronously for a different vessel's writer.
         var cancellationStarted = new TaskCompletionSource(); var cancellationUnblock = new TaskCompletionSource();
         concurrent.Ledger.SaveOverride = async st => { cancellationStarted.TrySetResult(); await cancellationUnblock.Task; await concurrent.Files.SaveEconomy(st); };

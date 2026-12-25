@@ -1863,6 +1863,7 @@ public class HelmService : IDisposable
     private readonly SeaCreatureService _seaCreatures;
 
     private readonly MerchantRepairTimer _merchantRepair = new();
+    private readonly MovementSaveTimer _movementSaves = new();
 
     /// <summary>Configured pirates sail from server start instead of waiting for a player to come close.
     /// Runs after saved ships are restored, so a saved pirate is never added twice.</summary>
@@ -1913,6 +1914,8 @@ public class HelmService : IDisposable
             catch (Exception ex) { Log.Error(ex, "Navigation failed for {0}.", ship.ShipId); }
         }
         fleet = Ships.ToArray();
+        foreach (ShipState ship in fleet)
+            if (_movementSaves.TakeDue(ship, DateTime.UtcNow)) _ = _shipStatePersistenceService.SaveState(ship);
         _shipEncounterService.CheckEncounters(fleet); // Exactly one fleet reconciliation per tick.
         if (_hostileBoarding != null) await _hostileBoarding.TickAsync();
         await NwTask.SwitchToMainThread();
@@ -2198,7 +2201,7 @@ public class HelmService : IDisposable
     {
         if (!_movement.TryMove(ship, distance)) return;
         UpdatePhysicalShip(ship);
-        _ = _shipStatePersistenceService.SaveState(ship);
+        _movementSaves.Moved(ship, DateTime.UtcNow); // Was: SaveState here, so every moving ship saved every second.
     }
     public void NavigateShip(ShipState ship)
     {

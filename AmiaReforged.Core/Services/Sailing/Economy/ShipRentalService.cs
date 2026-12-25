@@ -11,8 +11,7 @@ public sealed class ShipRentalService(ShipRegistryService registry, ShipPortServ
     private readonly HashSet<string> _checkouts = new(StringComparer.Ordinal);
     public bool Enabled => options.RentalsEnabled && ledger.Ready;
     public IReadOnlyList<RentalVesselOption> Definitions => options.RentalVessels;
-    public IReadOnlyList<ShipRentalRecord> ForAccount(string account) => ledger.Snapshot().Rentals
-        .Where(r => r.RenterAccount == account && MaritimeMarketEngine.IsOpen(r.Status)).ToArray();
+    public IReadOnlyList<ShipRentalRecord> ForAccount(string account) => ledger.OpenRentals(account);
     public bool ResourcesAvailable(ShipState ship) => ResourceFailures(ship).Count == 0;
 
     public IReadOnlyList<string> ResourceFailures(ShipState ship)

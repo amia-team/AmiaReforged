@@ -164,7 +164,7 @@ public sealed class FishingService
                 if (vessel.Cargo.Sum(c => (long)c.Quantity) >= ship.CargoCapacity) throw new InvalidOperationException("The hold is full.");
                 MaritimeMarketEngine.AddCargo(vessel, fish.Id, 1);
                 return 0;
-            }, () => _registry.IsCurrent(ship) && ship.IsActiveWorld, kind: "fishing", waitForGate: true);
+            }, () => _registry.IsCurrent(ship) && ship.IsActiveWorld, kind: "fishing", waitForGate: true, reserveShips: false);
             await NwTask.SwitchToMainThread();
             if (!result.Success)
             {

@@ -178,6 +178,18 @@ public static class MaritimeMarketEngine
         TrimHistory(state);
         return buys ? -(int)total : (int)total;
     }
+    public const int FinishedRentalsKept = 100;
+    /// <summary>Keeps the newest finished rentals. Open rentals, ones tied to an unsettled payment and each ship's latest
+    /// are always kept: a ship file naming a rental missing from the ledger would switch the economy off at startup.</summary>
+    public static void TrimRentals(MaritimeEconomyState state)
+    {
+        var finished = state.Rentals.Where(r => !IsOpen(r.Status)).ToArray();
+        if (finished.Length <= FinishedRentalsKept) return;
+        var keep = finished.OrderByDescending(r => r.ReturnedAt ?? r.StartedAt).Take(FinishedRentalsKept).Select(r => r.RentalId)
+            .Concat(state.Rentals.GroupBy(r => r.ShipId).Select(g => g.Last().RentalId))
+            .Concat(state.PendingMoney.Where(i => i.RentalId != null).Select(i => i.RentalId!)).ToHashSet(StringComparer.Ordinal);
+        state.Rentals.RemoveAll(r => !IsOpen(r.Status) && !keep.Contains(r.RentalId));
+    }
     public static void TrimHistory(MaritimeEconomyState state)
     { if (state.RecentTrades.Count > 100) state.RecentTrades.RemoveRange(0, state.RecentTrades.Count - 100); }
 }
