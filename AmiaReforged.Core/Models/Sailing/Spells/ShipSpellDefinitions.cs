@@ -39,6 +39,22 @@ public static class ShipSpellDefinitions
                 },
 
                 {
+                    // A level 1 spell, so half the damage of the level 3 ones.
+                    (int)Spell.MagicMissile,
+                    new ShipSpellEffectDefinition
+                    {
+                        SpellId = (int)Spell.MagicMissile,
+                        DisplayName = "Magic Missile",
+                        EffectType =
+                            ShipSpellEffectType.Offensive,
+                        HullDamage = 5,
+                        MaxRange = 20.0f,
+                        RequiresEnemyTarget = true,
+                        RequiresEncounter = true
+                    }
+                },
+
+                {
                     (int)Spell.GustOfWind,
                     new ShipSpellEffectDefinition
                     {

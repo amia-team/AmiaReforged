@@ -50,6 +50,8 @@ public sealed class ShipSpellVfxService
             VfxType.ImpLightningM);
     }
 
+    public void PlayMagicMissile(ShipState targetShip) => _impact(targetShip, VfxType.ImpMagblue);
+
 
     // -------------------------------------------------------------
     // Target Ship VFX

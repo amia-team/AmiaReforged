@@ -173,6 +173,8 @@ public sealed class ShipSpellEffectService
                      selectedTarget);
                 }
 
+                if (spell.Id == (int)Spell.MagicMissile) return ProcessMagicMissile(player, caster, definition, selectedTarget);
+
                 return false;
 
             case ShipSpellEffectType.Movement:
@@ -309,6 +311,7 @@ public sealed class ShipSpellEffectService
         targetShip.Hull;
 
         if (!ApplyHullSpell(attackingShip, targetShip, definition, _shipSpellVfxService.PlayFireball, out int actualDamage)) return false;
+        ShipSpellDeckVfx.Fireball(caster, attackingShip, targetShip); // Seen on the caster's own deck.
         if (targetShip.Hull <= 0)
         {
             targetShip.Hull = 0;
@@ -453,6 +456,7 @@ public sealed class ShipSpellEffectService
             targetShip.Hull;
 
         if (!ApplyHullSpell(attackingShip, targetShip, definition, _shipSpellVfxService.PlayLightningBolt, out damage)) return false;
+        ShipSpellDeckVfx.LightningBolt(caster, attackingShip, targetShip); // Seen on the caster's own deck.
         if (targetShip.Hull <= 0)
         {
             targetShip.Hull = 0;
@@ -507,6 +511,33 @@ public sealed class ShipSpellEffectService
         //$"Damage={damage}, " +
         //$"Hull={previousHull}->{targetShip.Hull}.");
 
+        return true;
+    }
+    // -------------------------------------------------------------
+    // Magic Missile
+    // -------------------------------------------------------------
+
+    private bool ProcessMagicMissile(NwPlayer player, NwCreature caster, ShipSpellEffectDefinition definition, ShipState? target)
+    {
+        // Range, encounter and target were checked by CanProcessSpell, and ApplyHullSpell checks them again.
+        string? shipName = _physicalShipService.GetShipForPlayer(player.PlayerName);
+        ShipState? source = shipName == null ? null : _registry.GetShip(shipName);
+        if (source == null || target == null) return false;
+        int previousHull = target.Hull;
+        if (!ApplyHullSpell(source, target, definition, _shipSpellVfxService.PlayMagicMissile, out int damage)) return false;
+        ShipSpellDeckVfx.MagicMissile(caster, source, target); // Seen on the caster's own deck.
+        if (target.Hull <= 0) target.Underway = false;
+        _ = _shipStatePersistenceService.SaveState(target);
+
+        string hull = $"{target.ShipName}\nHull: {previousHull}/{target.MaximumHull} → {target.Hull}/{target.MaximumHull}";
+        player.SendServerMessage($"Your Magic Missiles strike the {target.ShipName} for {damage} hull damage.");
+        _sailingNuiService.ShowCombatMessage(player, $"✨ MAGIC MISSILE\n{hull}");
+        var aboard = _physicalShipService.GetPlayersAboard(target.ShipName);
+        foreach (NwPlayer crew in NwModule.Instance.Players.Where(p => p.IsValid && aboard.Contains(p.PlayerName)))
+        {
+            crew.SendServerMessage($"The {target.ShipName} is struck by Magic Missiles for {damage} hull damage.");
+            _sailingNuiService.ShowCombatMessage(crew, $"✨ MAGIC MISSILE IMPACT\n{hull}");
+        }
         return true;
     }
     // -------------------------------------------------------------

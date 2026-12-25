@@ -33,6 +33,7 @@ public sealed class ShipSpellService : IDisposable
     private readonly CombatTargetSelectionService _combatSelection;
     private readonly ShipRegistryService _registry;
     private readonly NativeShipCastBook _nativeCasts = new();
+    private readonly ShipSpellCooldown _cooldown = new();
     private readonly HashSet<string> _casting = new(StringComparer.Ordinal);
     private readonly ShipSpellEffectService _shipSpellEffectService;
     private readonly ShipSpellVfxService _shipSpellVfxService;
@@ -81,6 +82,17 @@ public sealed class ShipSpellService : IDisposable
         {
             if (!TryGetNativeSource(player, out ShipState? source))
             { Log.Info("Ship spell pre-cast ignored: player={0}, spell={1}, reason=no registered aboard source.", player.PlayerName, spell.Id); return; }
+            // Aimed at a raider or monster: leave it to the ordinary spell. The dispatcher makes the same check at impact.
+            if (IsOrdinaryCast(caster, eventData.TargetObject)) return;
+            DateTime now = DateTime.UtcNow;
+            TimeSpan wait = _cooldown.Remaining(player.PlayerName, now);
+            if (!eventData.PreventSpellCast && wait > ShipSpellCooldown.NormalCastGrace)
+            {
+                // An earlier spell still on its way to its target is left alone.
+                eventData.PreventSpellCast = true;
+                player.SendServerMessage(ShipSpellCooldown.Message(wait));
+                return;
+            }
             ShipState? target = SelectedTarget(player, source!);
             if (!CaptureNativeCast(player.PlayerName, spell.Id, source!, target, eventData.PreventSpellCast,
                     () => _shipSpellEffectService.CanProcessSpell(player, caster, spell, target)))
@@ -89,6 +101,7 @@ public sealed class ShipSpellService : IDisposable
                 player.SendServerMessage("Your ship cannot cast that spell now. Offensive spells require a valid Combat target in range.");
                 return;
             }
+            _cooldown.Start(player.PlayerName, now);
         }
     }
 
@@ -144,6 +157,9 @@ public sealed class ShipSpellService : IDisposable
         return apply(cast.Target);
     }
 
+    public static bool IsOrdinaryCast(NwCreature caster, NwObject? target) =>
+        ShipSpellCastRules.IsOrdinaryCast(caster.ObjectId, target is NwCreature { IsValid: true } creature ? creature.ObjectId : null);
+
     public bool TryGetNativeSource(NwPlayer player, out ShipState? source)
     {
         string? name = _physicalShipService.GetShipForPlayer(player.PlayerName);
@@ -175,6 +191,11 @@ public sealed class ShipSpellService : IDisposable
     public bool TryCastFromCombat(NwPlayer player, NwCreature caster, NwSpell spell, ShipState? target)
     {
         string name = player.PlayerName;
+        // The window casts instantly and outside the engine, so it needs its own condition and cooldown checks.
+        if (ShipSpellCastRules.ConditionRefusal(caster.IsDead, caster.HP, caster.ActiveEffects.Select(e => e.EffectType)) is { } refusal)
+        { player.SendServerMessage(refusal); return false; }
+        TimeSpan wait = _cooldown.Remaining(name, DateTime.UtcNow);
+        if (wait > TimeSpan.Zero) { player.SendServerMessage(ShipSpellCooldown.Message(wait)); return false; }
         if (!_casting.Add(name))
         { Log.Warn("Combat ship spell rejected: player={0}, spell={1}, reason=cast already in progress.", name, spell.Id); return false; }
         Log.Info("Combat ship spell request: player={0}, spell={1}, source={2}, target={3}.",
@@ -193,7 +214,7 @@ public sealed class ShipSpellService : IDisposable
                         .FirstOrDefault(s => s.IsPopulated && s.IsReady && s.MetaMagic == MetaMagic.None && s.Spell.Id == spell.Id);
                     if (slot != null)
                         return SpellCastTransaction.Execute(() => slot.IsReady = false, () => slot.IsReady = true,
-                            () => _shipSpellEffectService.ProcessSpell(player, caster, spell, target));
+                            () => CastWithCooldown(player, caster, spell, target));
                 }
                 else if (SpontaneousCasterClasses.Contains(info.Class.ClassType) && KnowsSpell(info, spell))
                 {
@@ -201,13 +222,21 @@ public sealed class ShipSpellService : IDisposable
                     if (uses == 0) continue;
                     return SpellCastTransaction.Execute(() => info.SetRemainingSpellSlots(level, (byte)(uses - 1)),
                         () => info.SetRemainingSpellSlots(level, uses),
-                        () => _shipSpellEffectService.ProcessSpell(player, caster, spell, target));
+                        () => CastWithCooldown(player, caster, spell, target));
                 }
             }
             Log.Warn("Combat ship spell rejected: player={0}, spell={1}, reason=no eligible ready prepared slot or known spontaneous use.", name, spell.Id);
             return false;
         }
         finally { _casting.Remove(name); }
+    }
+
+    /// <summary>Only a spell that took effect starts the cooldown; a refused one is refunded and may be retried.</summary>
+    private bool CastWithCooldown(NwPlayer player, NwCreature caster, NwSpell spell, ShipState? target)
+    {
+        if (!_shipSpellEffectService.ProcessSpell(player, caster, spell, target)) return false;
+        _cooldown.Start(player.PlayerName, DateTime.UtcNow);
+        return true;
     }
 
     // ---------------------------------------------------------------------
