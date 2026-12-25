@@ -55,7 +55,7 @@ public class BlessedExorcism : ISpell
     private static async Task TryToTurn(NwCreature caster, NwCreature creature, NwSpell spell, int dc, Effect willVfx,
         Effect turnEffect, MetaMagic metaMagic)
     {
-        await Task.Delay(SpellUtils.GetRandomDelay(0.5, 2));
+        await NwTask.Delay(SpellUtils.GetRandomDelay(0.5, 2));
         await caster.WaitForObjectContext();
 
         if (!creature.IsValid || creature.IsDead) return;
@@ -77,7 +77,7 @@ public class BlessedExorcism : ISpell
 
     private static async Task RemoveMindAffectingMaladies(NwCreature caster, NwCreature creature, Effect positiveVfx)
     {
-        await Task.Delay(SpellUtils.GetRandomDelay(0.5, 2));
+        await NwTask.Delay(SpellUtils.GetRandomDelay(0.5, 2));
         await caster.WaitForObjectContext();
 
         if (!creature.IsValid || creature.IsDead) return;
