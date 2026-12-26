@@ -190,6 +190,9 @@ public sealed class ShipSpellService : IDisposable
         _nativeCasts.Clear();
     }
 
+    /// <summary>How long until this player may cast another ship spell.</summary>
+    public TimeSpan CooldownRemaining(string playerName) => _cooldown.Remaining(playerName, DateTime.UtcNow);
+
     public bool TryCastFromCombat(NwPlayer player, NwCreature caster, NwSpell spell, ShipState? target)
     {
         string name = player.PlayerName;

@@ -11,8 +11,12 @@ public sealed partial class NauticalChartRenderer
         for (int x = 0; x < 16; x++) for (int y = 0; y < 16; y++)
         {
             var cell = viewport.FogCell(x, y);
-            values[$"chart_f{x}_{y}_points"] = new ChartPolygon(cell);
-            values[$"chart_f{x}_{y}"] = frame.Discovery[x * 16 + y] != '1' && cell.Width > 0 && cell.Height > 0;
+            // Only fog that is actually drawn needs its outline. Charted and offscreen cells keep their last points.
+            // values[$"chart_f{x}_{y}_points"] = new ChartPolygon(cell);
+            // values[$"chart_f{x}_{y}"] = frame.Discovery[x * 16 + y] != '1' && cell.Width > 0 && cell.Height > 0;
+            bool fogged = frame.Discovery[x * 16 + y] != '1' && cell.Width > 0 && cell.Height > 0;
+            if (fogged) values[$"chart_f{x}_{y}_points"] = new ChartPolygon(cell);
+            values[$"chart_f{x}_{y}"] = fogged;
         }
         ZoomRouteValues(frame, frame.Route, viewport, "chart_r", values);
         ZoomRouteValues(frame, frame.Preview, viewport, "chart_p", values);

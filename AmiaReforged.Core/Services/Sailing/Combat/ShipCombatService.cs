@@ -211,6 +211,11 @@ public class ShipCombatService
         return Weapons.Values;
     }
 
+    /// <summary>True when this ship could change to that weapon now (it is armed, afloat and does not already carry it).</summary>
+    public bool CanSwitchWeapon(ShipState ship, string weaponResRef) =>
+        ship.AllowsWeapons && !CutterRentalFleet.IsCutter(ship) && ship.IsActiveWorld && !ship.IsDisabled &&
+        Weapons.ContainsKey(weaponResRef) && !string.Equals(GetWeapon(ship).ResRef, weaponResRef, StringComparison.OrdinalIgnoreCase);
+
     public bool TryEquipWeapon(
         ShipState ship,
         string weaponResRef)

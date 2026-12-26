@@ -56,6 +56,7 @@ static class Regression
         ChartCourseChecks.Run(Check);
         await TacticalChartChecks.Run(Check);
         ChartZoomChecks.Run(Check);
+        CombatStationChecks.Run(Check);
         CoastlineChecks.Run(Check);
         TracedLandChecks.Run(Check);
         ChartPlannerChecks.Run(Check);
@@ -1356,8 +1357,24 @@ static class ChartZoomChecks
             own.X += 1.125f; own.Y += .375f;
             var moved = renderer.Prepare(Frame() with { Route = frame.Route, Preview = frame.Preview, ChartCourse = true }, 640);
             check(moved.Layout == null && renderer.LayoutBuilds == builds, "Ship-follow updates dynamic geometry without rebuilding static artwork or controls.");
-            if (zoom > 1) check(renderer.Viewport != viewport && moved.Changes.Any(c => c.Key == "chart_background_rect") &&
-                moved.Changes.Any(c => c.Key.EndsWith("_points") && c.Key.StartsWith("chart_f")), "Background and fog follow the ship together.");
+            if (zoom > 1)
+            {
+                check(renderer.Viewport != viewport && moved.Changes.Any(c => c.Key == "chart_background_rect"), "The background follows the ship.");
+                check(!moved.Changes.Any(c => c.Key.EndsWith("_points") && c.Key.StartsWith("chart_f")), "Charted cells send no fog outline while moving.");
+                // Every cell uncharted: each one on screen must be redrawn exactly where the new view puts it.
+                own.X = own.Y = 320;
+                var dark = Frame(new string('0', 256)); var fogRenderer = new NauticalChartRenderer(); ZoomTo(fogRenderer, zoom);
+                var sent = fogRenderer.Prepare(dark, 640).Changes.ToDictionary(c => c.Key, c => c.Value);
+                own.X += 21.125f; own.Y += 13.375f;
+                foreach (var change in fogRenderer.Prepare(Frame(new string('0', 256)), 640).Changes) sent[change.Key] = change.Value;
+                for (int x = 0; x < 16; x++) for (int y = 0; y < 16; y++)
+                {
+                    var cell = fogRenderer.Viewport!.Value.FogCell(x, y);
+                    bool shown = cell.Width > 0 && cell.Height > 0;
+                    check(Equals(sent[$"chart_f{x}_{y}"], shown) && (!shown || Equals(sent[$"chart_f{x}_{y}_points"], new ChartPolygon(cell))),
+                        "Visible fog follows the ship together with the background.");
+                }
+            }
             own.X = own.Y = 320;
             renderer.ToggleMode(); renderer.Prepare(frame, 640);
             check(renderer.Zoom == zoom, "Switching chart mode retains the selected zoom.");

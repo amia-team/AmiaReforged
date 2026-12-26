@@ -18,6 +18,11 @@ public sealed class ShipSpellEffectStateService
     private static readonly Logger Log =
         LogManager.GetCurrentClassLogger();
 
+    /// <summary>Read-only view of the speed effects still running on a ship, for status displays.</summary>
+    public IReadOnlyList<ShipSpellEffectInstance> GetActiveEffects(ShipState ship, DateTime now) =>
+        _activeEffects.TryGetValue(ship.ShipId, out List<ShipSpellEffectInstance>? effects)
+            ? effects.Where(e => e.ExpiresAt > now).ToArray() : [];
+
     public float GetMovementMultiplier(
         ShipState ship)
     {

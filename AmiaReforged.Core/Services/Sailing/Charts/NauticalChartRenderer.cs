@@ -28,15 +28,21 @@ public sealed partial class NauticalChartRenderer
     public int BindWrites { get; private set; }
     public SailingChartMode Mode { get; private set; }
     public int Zoom { get; private set; } = 1;
+    /// <summary>The combat station's chart: tactical only, at 4x or 8x, and clicking it plots nothing.</summary>
+    public const string CombatSurfaceId = "combat_chart_surface";
+    public bool CombatStation { get; private init; }
+    public static NauticalChartRenderer ForCombatStation() => new() { CombatStation = true, Mode = SailingChartMode.Tactical, Zoom = 8 };
+    public void ToggleCombatZoom() { if (CombatStation) Zoom = Zoom == 8 ? 4 : 8; }
     public ChartViewport? Viewport { get; private set; }
     public bool HandleZoomControl(string id)
     {
+        if (CombatStation) return false; // It has its own 4x/8x switch.
         int next = id switch { "chart_zoom_in" => Math.Min(8, Zoom * 2), "chart_zoom_out" => Math.Max(1, Zoom / 2), "chart_zoom_reset" => 1, _ => Zoom };
         if (next == Zoom) return false;
         Zoom = next;
         return true;
     }
-    public void ToggleMode() => Mode = Mode == SailingChartMode.Exploration ? SailingChartMode.Tactical : SailingChartMode.Exploration;
+    public void ToggleMode() => Mode = CombatStation ? SailingChartMode.Tactical : Mode == SailingChartMode.Exploration ? SailingChartMode.Tactical : SailingChartMode.Exploration;
     public void InvalidateLayout() => _frame = null;
     private static Color Rgb(byte r, byte g, byte b) => new(r, g, b, (byte)255);
     private static readonly Color Ink = Rgb(17, 29, 38), FogInk = Rgb(38, 54, 65), Parchment = Rgb(241, 219, 165), RouteInk = Rgb(220, 184, 108);
@@ -254,10 +260,12 @@ public sealed partial class NauticalChartRenderer
         // row and explicitly follow its child, so the input surface cannot cover fog/markers.
         foreach (var drawing in drawings) drawing.Order = NuiDrawListItemOrder.After;
         return new NuiRow { Width = size, Height = size, Margin = 0, Padding = 0, Scissor = true, DrawList = drawings,
-            Children = [new NuiImage("sailing_map") { Id = SailingNuiService.ChartSurfaceId, Width = size, Height = size,
+            Children = [new NuiImage("sailing_map") { Id = CombatStation ? CombatSurfaceId : SailingNuiService.ChartSurfaceId, Width = size, Height = size,
                 Margin = 0, Padding = 0, ImageAspect = NuiAspect.Stretch, HorizontalAlign = NuiHAlign.Left,
-                VerticalAlign = NuiVAlign.Top, Tooltip = "Click to preview a course. Cyan: preview; red dashes: active course; gold rings: waypoints. Dark fill: uncharted." }] };
+                VerticalAlign = NuiVAlign.Top, Tooltip = CombatStation ? CombatTooltip : "Click to preview a course. Cyan: preview; red dashes: active course; gold rings: waypoints. Dark fill: uncharted." }] };
     }
+    private const string CombatTooltip = "Gold: your ship. Red triangle: pirate. Teal diamond: merchant. Blue square: player. Gold ring and line: your target. " +
+        "Shaded sectors: weapon range and arc, blue when ready, orange when your target can be hit, grey while reloading. Red dashes: course.";
     // Treasure map X: red, or grey once the viewer has claimed it.
     private static readonly Color MarkRed = Rgb(214, 38, 38), MarkGrey = Rgb(150, 150, 150);
     private const float MarkWidth = 3f;

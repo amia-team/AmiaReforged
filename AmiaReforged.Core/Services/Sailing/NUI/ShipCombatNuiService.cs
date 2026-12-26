@@ -7,7 +7,7 @@ using NLog;
 namespace AmiaReforged.Core.Services.Sailing;
 
 [ServiceBinding(typeof(ShipCombatNuiService))]
-public sealed class ShipCombatNuiService : IDisposable
+public sealed partial class ShipCombatNuiService : IDisposable
 {
     private const string WindowId =
         "ShipCombatNui";
@@ -72,8 +72,14 @@ public sealed class ShipCombatNuiService : IDisposable
         PhysicalShipService physicalShipService,
         ShipSpellEffectService shipSpellEffectService,
         HelmService helmService,
-        ShipSpellService shipSpellService, HostileBoardingService? hostileBoarding = null)
+        ShipSpellService shipSpellService, ShipCombatService shipCombatService, ShipRegistryService registry,
+        ShipVisibilityService visibility, OceanContactService oceanContacts, ShipNavigationService navigation,
+        IslandService islands, ChartDiscoveryService discovery, ShipSpellEffectStateService spellStates,
+        FishingService fishing, DeckRaidService raids, HostileBoardingService? hostileBoarding = null)
     {
+        _shipCombatService = shipCombatService; _registry = registry; _visibility = visibility; _oceanContacts = oceanContacts;
+        _navigation = navigation; _islands = islands; _discovery = discovery; _spellStates = spellStates;
+        _fishing = fishing; _raids = raids;
         _selection = selectionService.Selection;
         _hostileBoarding = hostileBoarding;
         _physicalShipService = physicalShipService;
@@ -401,11 +407,17 @@ public sealed class ShipCombatNuiService : IDisposable
         column.Children.Add(
             hull);
 
-        column.Children.Add(
-            Spacer());
+        // column.Children.Add(
+        //     Spacer());
 
+        // The attack line (range, arc, ready or why not) replaces "Status: IN COMBAT".
+        // column.Children.Add(
+        //     status);
         column.Children.Add(
-      status);
+            InfoLabel(_attackBind));
+
+        // ATTACK sits with the target now, next to the weapon buttons.
+        column.Children.Add(WeaponButtons());
 
         column.Children.Add(
             Spacer());
@@ -434,11 +446,12 @@ public sealed class ShipCombatNuiService : IDisposable
         // column.Children.Add(new NuiButton("HOSTILE BOARD") { Id = "btn_combat_hostile_board", Enabled = _hostileEnabled, Height = 35 });
         // column.Children.Add(InfoLabel(_hostileReason, 44));
         // BOARD and HOSTILE BOARD are off for now (no area transitions while sailing); ATTACK stays.
-        column.Children.Add(new NuiRow { Children = [Button("ATTACK", "btn_combat_attack")] });
+        // column.Children.Add(new NuiRow { Children = [Button("ATTACK", "btn_combat_attack")] });
 
         NuiWindow window =
             new(
-                new NuiGroup { Layout = column, Border = false, Scrollbars = NuiScrollbars.Y },
+                // new NuiGroup { Layout = column, Border = false, Scrollbars = NuiScrollbars.Y },
+                StationLayout(column, out NuiGroup mapGroup),
                 NuiProperty<string>.CreateValue(
                     "Ship Combat"));
 
@@ -446,8 +459,10 @@ public sealed class ShipCombatNuiService : IDisposable
             new NuiRect(
                 -1.0f,
                 -1.0f,
-                500.0f,
-                480.0f);
+                // 500.0f,
+                // 480.0f);
+                WindowWidth,
+                WindowHeight);
 
         window.Closable =
             true;
@@ -466,6 +481,7 @@ public sealed class ShipCombatNuiService : IDisposable
 
         _tokens[player.PlayerName] =
             token;
+        OpenChart(player.PlayerName, mapGroup);
         token.SetBindValues(_targetEnabled, _selection.Rows(player.PlayerName).Select(nearbyShips.Contains));
         ShipState? actionTarget = GetSelectedTarget(player);
         token.SetBindValues(_targetAction, _selection.Rows(player.PlayerName).Select(s => s == actionTarget ? "CLEAR" : "SELECT").ToList());
@@ -577,7 +593,7 @@ public sealed class ShipCombatNuiService : IDisposable
         if (!_selection.ClearForSource(playerName, ship)) return;
         NwPlayer? player = NwModule.Instance.Players.FirstOrDefault(p => p.PlayerName == playerName);
         if (player != null) Close(player);
-        else _tokens.Remove(playerName);
+        else { _tokens.Remove(playerName); CloseChart(playerName); }
     }
 
     // -----------------------------------------------------------------
@@ -621,6 +637,7 @@ public sealed class ShipCombatNuiService : IDisposable
 
             return;
         }
+        if (HandleStationClick(obj.Player, obj.ElementId)) return;
         if (obj.ElementId == "btn_combat_refresh")
         {
             RebuildCombatWindow(
@@ -892,6 +909,7 @@ public sealed class ShipCombatNuiService : IDisposable
             HostileBoardingEligibility.Denied("Hostile boarding unavailable");
         token.SetBindValue(_hostileEnabled, hostile.Allowed);
         token.SetBindValue(_hostileReason, hostile.Reason);
+        UpdateStation(player, ship, token);
 
         if (targetShip == null ||
             encounter == null)
@@ -921,7 +939,9 @@ public sealed class ShipCombatNuiService : IDisposable
 
         token.SetBindValue(
             _distanceBind,
-            $"Distance: {encounter.Distance:0.00}");
+            // $"Distance: {encounter.Distance:0.00}");
+            FormattableString.Invariant($"Distance: {encounter.Distance:0.0} | Bearing: ") +
+            TacticalChartProjection.Bearing(ShipActionRules.RelativeBearingDegrees(ship, targetShip), encounter.Distance));
 
         token.SetBindValue(
             _hullBind,
@@ -940,6 +960,7 @@ public sealed class ShipCombatNuiService : IDisposable
     {
         player.OnNuiEvent -= HandleCombatNuiEvent;
         _selection.Clear(player.PlayerName);
+        CloseChart(player.PlayerName);
         if (_tokens.Remove(player.PlayerName, out NuiWindowToken token)) SailingWindowLifecycle.Close(token);
     }
 
@@ -950,6 +971,7 @@ public sealed class ShipCombatNuiService : IDisposable
         _physicalShipService.PlayerDetached -= HandlePlayerDetached;
         foreach (NwPlayer player in _tokens.Values.Select(t => t.Player).ToArray()) Close(player);
         _tokens.Clear();
+        _charts.Clear(); _mapGroups.Clear();
         if (_module?.IsValid == true)
             foreach (NwPlaceable station in NwObject.FindObjectsWithTag<NwPlaceable>("combat_station")) station.OnLeftClick -= HandleCombatStationClick;
         _module = null;
@@ -1105,6 +1127,7 @@ public sealed class ShipCombatNuiService : IDisposable
             if (player == null)
             {
                 _tokens.Remove(playerName);
+                CloseChart(playerName);
                 _selection.Clear(playerName);
                 continue;
             }

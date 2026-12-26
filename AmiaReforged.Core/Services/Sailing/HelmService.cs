@@ -1037,6 +1037,21 @@ public class HelmService : IDisposable
                 "The attack could not be completed.");
         }
     }
+    /// <summary>Weapon change from the combat station: the same crew rule as firing. The ship's reload time carries over.</summary>
+    public Task EquipWeaponFromStation(ShipState ship, NwPlayer player, string weaponResRef)
+    {
+        if (!_shipCombatService.CanOperateWeapons(ship, player))
+        {
+            player.SendServerMessage("You must be aboard this ship, on its deck or in its cabin, to operate its weapons.");
+            return Task.CompletedTask;
+        }
+        if (!_shipCombatService.CanSwitchWeapon(ship, weaponResRef))
+        {
+            player.SendServerMessage("That weapon cannot be equipped now.");
+            return Task.CompletedTask;
+        }
+        return EquipWeapon(ship.ShipName, player, weaponResRef);
+    }
     private async Task EquipWeapon(
         string shipName,
         NwPlayer player,

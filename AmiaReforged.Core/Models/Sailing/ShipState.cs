@@ -152,6 +152,7 @@ public class ShipState
     public void WardHull(int amount, DateTime until) => (_hullWard, _hullWardUntil) = (Math.Max(0, amount), until);
 
     public int ActiveWard(DateTime now) => now < _hullWardUntil ? _hullWard : 0;
+    public TimeSpan WardRemaining(DateTime now) => ActiveWard(now) > 0 ? _hullWardUntil - now : TimeSpan.Zero;
 
     // An Invisibility spell. Not saved.
     private DateTime _hiddenUntil;
@@ -160,6 +161,7 @@ public class ShipState
     public void Hide(DateTime until) => _hiddenUntil = until;
     public void Reveal() => _hiddenUntil = default;
     public bool IsHidden(DateTime now) => now < _hiddenUntil;
+    public TimeSpan HiddenRemaining(DateTime now) => IsHidden(now) ? _hiddenUntil - now : TimeSpan.Zero;
 
     /// <summary>Damage from weapons and spells. A ward reduces it, but a hit always does at least 1.</summary>
     public int ApplyHullDamage(int amount)
